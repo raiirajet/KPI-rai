@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { userCollection } = require('./snapshot-store');
-const { CloudError, schema, id, validateRecord, uniqueKeys, messageInput } = require('./cloud-validation');
+const { CloudError, schema, id, validateRecord, uniqueKeys, messageInput, workstationCycleIds } = require('./cloud-validation');
 const hash = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const uuid = () => crypto.randomUUID().replaceAll('-', '');
 const iso = x => x?.toDate?.().toISOString() || x || null;
@@ -126,9 +126,10 @@ class CompanyCloudStore {
       if (!value || !['uploading','validating'].includes(value.status) || value.ownerUserId !== claims.sourceUserId || current.company.activeDataSet) throw new CloudError(409,'Import ist nicht verfügbar.');
       tx.set(ds,{ status:'validating' },{ merge:true });return value;
     });
-    const keys = new Set(); let recordCount=0;
-    for await(const snapshot of ds.collection('records').stream()) { keys.add(snapshot.id);recordCount++; }
+    const keys = new Set(); let recordCount=0; const workstationParents = new Map();
+    for await(const snapshot of ds.collection('records').stream()) { keys.add(snapshot.id);recordCount++; const r=snapshot.data(); if(r.kind==='Workstation'&&!r.deleted)workstationParents.set(r.id,r.data.ParentWorkstationId||null); }
     if(recordCount!==state.expectedCount)throw new CloudError(409,'Import ist noch unvollständig.');
+    if(workstationCycleIds(workstationParents).length)throw new CloudError(422,'Import enthält einen Zyklus in der Arbeitsplatz-Hierarchie.');
     const unique=new Set();let batch=this.db.batch(),count=0;
     for await(const snapshot of ds.collection('records').stream()) {
       const r=snapshot.data();validateRecord(r);
@@ -184,7 +185,7 @@ class CompanyCloudStore {
       const state = (await tx.get(ds)).data(); let sequence = state.sequence || 0;
       const changes = new Map(input.records.map(r => [r.kind + '_' + r.id, r]));
       const cascade=new Set(['EmployeeQualification.EmployeeId','EmployeeQualification.QualificationId','WorkstationShiftRule.WorkstationId','Absence.EmployeeId','PlanningAssignment.EmployeeId','PlanningAssignment.WorkstationId','ProductionRunSlot.ProductionOrderId','ProductionActual.ProductionOrderId','DowntimeEntry.ProductionActualId','RoutingStep.ManufacturingRoutingId','JobCard.ProductionOrderId']);
-      const setNull=new Set(['Workstation.RequiredQualificationId','ProductionOrder.ShiftId','OperationDefinition.DefaultWorkstationId','OperationDefinition.RequiredQualificationId','JobCard.RoutingStepId','JobCard.EmployeeId','JobCard.RequiredQualificationId','ShiftHandover.FromShiftId','ShiftHandover.ToShiftId','ShiftHandover.WorkstationId','ShiftHandover.ProductionOrderId']);
+      const setNull=new Set(['Workstation.RequiredQualificationId','Workstation.ParentWorkstationId','ProductionOrder.ShiftId','OperationDefinition.DefaultWorkstationId','OperationDefinition.RequiredQualificationId','JobCard.RoutingStepId','JobCard.EmployeeId','JobCard.RequiredQualificationId','ShiftHandover.FromShiftId','ShiftHandover.ToShiftId','ShiftHandover.WorkstationId','ShiftHandover.ProductionOrderId']);
       for(const [key,r] of changes)if(r.deleted) {
         const children=await tx.get(ds.collection('records').where('references','array-contains',key).limit(51));
         for(const child of children.docs){if(child.data().deleted||changes.has(child.id))continue;const c=child.data();const fields=Object.entries(schema[c.kind].fields).filter(([name,f])=>f.reference===r.kind&&c.data[name]===r.id);
@@ -214,6 +215,20 @@ class CompanyCloudStore {
         for (const u of uniqueKeys(r)) {
           const owner = locks.get(u)?.owner;
           if (owner && owner !== key && (!changes.has(owner) || uniqueKeys(changes.get(owner)).includes(u))) throw new CloudError(422, 'Diese Kennung ist bereits vergeben.');
+        }
+      }
+      // Hierarchie-Zyklen verhindern (z. B. zwei PCs setzen gleichzeitig
+      // A unter B und B unter A). Elternkette über Änderungen und Bestand
+      // verfolgen; fehlende Eltern wurden oben als Referenzfehler abgelehnt.
+      for (const r of changes.values()) {
+        if (r.deleted || r.kind !== 'Workstation' || !r.data.ParentWorkstationId) continue;
+        const visited = new Set([r.id]); let parentId = r.data.ParentWorkstationId;
+        while (parentId) {
+          if (visited.has(parentId)) throw new CloudError(422, 'Die Arbeitsplatz-Hierarchie enthält einen Zyklus.');
+          visited.add(parentId);
+          const pending = changes.get('Workstation_' + parentId);
+          if (pending) { if (pending.deleted) break; parentId = pending.data.ParentWorkstationId || null; }
+          else { const stored = (await tx.get(ds.collection('records').doc('Workstation_' + parentId))).data(); parentId = stored && !stored.deleted ? stored.data.ParentWorkstationId || null : null; }
         }
       }
       const dayLocks=await this.validateScheduling(tx,ds,changes);

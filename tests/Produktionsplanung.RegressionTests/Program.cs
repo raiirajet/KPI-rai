@@ -55,6 +55,7 @@ internal static partial class Program
             ("Cloud acknowledgement preserves edits queued during the HTTP request", CloudAcknowledgementPreservesFollowup),
             ("Cloud conflict resolution advances queued followups without duplicate retries", CloudConflictRebasePreservesFollowup),
             ("Interrupted cloud bootstrap preserves the previous cache", CloudFailedBootstrapPreservesCache),
+            ("Cloud sync carries workstation type and hierarchy compatibly", CloudWorkstationTypeAndHierarchySync),
             ("Five years of synthetic planning, orders and batches remain queryable", LargeSyntheticPlanningHistory),
             ("What-if simulation stays read-only and revalidates before applying", WhatIfSimulationApply),
             ("Shift handovers follow the audited acknowledge and resolve workflow", ShiftHandoverWorkflow),

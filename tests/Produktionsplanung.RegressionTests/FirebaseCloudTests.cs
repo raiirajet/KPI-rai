@@ -147,6 +147,69 @@ internal static partial class Program
         using var verify=new AppDbContext();Check(Convert.ToInt32(FirebaseCloudStorage.Sql(verify,"SELECT COUNT(*) FROM CloudOutbox"))==0&&verify.Employees.Any(e=>e.LastName=="Later local edit"),"Conflict resolution lost a later edit");
     }
 
+    private static void CloudWorkstationTypeAndHierarchySync()
+    {
+        // V7: Typ + Hierarchie werden gesynct; alte Payloads ohne die Felder
+        // dürfen lokale Werte nicht löschen; Zyklus/Waise brechen nichts ab.
+        var sourcePath=Path.Combine(AppPaths.DataDirectory,"hierarchy-source.db");
+        List<FirebaseCloudRecord> exported;
+        using(var source=new AppDbContext(sourcePath))
+        {
+            source.Database.EnsureCreated();DatabaseSchemaUpdater.Apply(source);
+            var station=new Workstation{Name="Station A",Area="Spital",Type="Station"};
+            source.Workstations.Add(station);source.SaveChanges();
+            source.Workstations.Add(new Workstation{Name="Zimmer 101",Area="Spital",Type="Zimmer",ParentWorkstationId=station.Id});
+            source.SaveChanges();
+            exported=FirebaseCloudStorage.Export(source).Where(r=>r.Kind==nameof(Workstation)).ToList();
+        }
+        List<FirebaseCloudRecord> Clone(long version)=>exported.Select(r=>{var copy=JsonSerializer.Deserialize<FirebaseCloudRecord>(JsonSerializer.Serialize(r,FirebaseCompanyClient.Json),FirebaseCompanyClient.Json)!;copy.Version=version;return copy;}).ToList();
+        FirebaseCloudRecord ByName(List<FirebaseCloudRecord> records,string name)=>records.Single(r=>r.Data["Name"]!.GetValue<string>()==name);
+
+        var childRecord=ByName(exported,"Zimmer 101");
+        Check(childRecord.Data["Type"]!.GetValue<string>()=="Zimmer","Export omitted workstation type");
+        Check(childRecord.Data["ParentWorkstationId"]!.GetValue<string>()==ByName(exported,"Station A").Id,"Export omitted parent workstation reference");
+
+        var targetPath=Path.Combine(AppPaths.DataDirectory,"hierarchy-target.db");
+        using var target=new AppDbContext(targetPath);target.Database.EnsureCreated();DatabaseSchemaUpdater.Apply(target);
+        FirebaseCloudStorage.Sql(target,"PRAGMA foreign_keys=OFF");
+        FirebaseCloudStorage.Apply(target,Clone(1),false);
+        var room=target.Workstations.AsNoTracking().Single(w=>w.Name=="Zimmer 101");
+        var stationRow=target.Workstations.AsNoTracking().Single(w=>w.Name=="Station A");
+        Check(room.Type=="Zimmer"&&room.ParentWorkstationId==stationRow.Id,"Pull lost workstation type or hierarchy");
+
+        var legacy=Clone(2);foreach(var r in legacy){r.Data.Remove("Type");r.Data.Remove("ParentWorkstationId");}
+        FirebaseCloudStorage.Apply(target,legacy,false);
+        room=target.Workstations.AsNoTracking().Single(w=>w.Name=="Zimmer 101");
+        Check(room.Type=="Zimmer"&&room.ParentWorkstationId==stationRow.Id,"Legacy payload without type/parent erased local hierarchy");
+
+        var cleared=Clone(3);ByName(cleared,"Zimmer 101").Data["ParentWorkstationId"]=null;ByName(cleared,"Zimmer 101").Data["Type"]="Bett";
+        FirebaseCloudStorage.Apply(target,cleared,false);
+        room=target.Workstations.AsNoTracking().Single(w=>w.Name=="Zimmer 101");
+        Check(room.Type=="Bett"&&room.ParentWorkstationId is null,"Explicit null parent did not clear hierarchy");
+
+        var cycle=Clone(4);
+        ByName(cycle,"Station A").Data["ParentWorkstationId"]=ByName(cycle,"Zimmer 101").Id;
+        ByName(cycle,"Zimmer 101").Data["ParentWorkstationId"]=ByName(cycle,"Station A").Id;
+        FirebaseCloudStorage.Apply(target,cycle,false);
+        var parentById=target.Workstations.AsNoTracking().ToDictionary(w=>w.Id,w=>w.ParentWorkstationId);
+        Check(WorkstationHierarchy.FindCycleBreakIds(parentById).Count==0&&parentById.Values.Count(p=>p is null)==1,"Hierarchy cycle was not broken defensively");
+
+        var orphan=Clone(5);ByName(orphan,"Zimmer 101").Data["ParentWorkstationId"]=Guid.NewGuid().ToString("N");
+        FirebaseCloudStorage.Apply(target,orphan,false);
+        FirebaseCloudStorage.SanitizeWorkstationHierarchy(target,true);
+        room=target.Workstations.AsNoTracking().Single(w=>w.Name=="Zimmer 101");
+        Check(room.ParentWorkstationId is null,"Orphan parent reference was not cleared to root level");
+        Check(FirebaseCloudStorage.Query(target,"PRAGMA foreign_key_check").Count==0,"Hierarchy sync broke foreign keys");
+
+        var freshPath=Path.Combine(AppPaths.DataDirectory,"hierarchy-fresh.db");
+        using var fresh=new AppDbContext(freshPath);fresh.Database.EnsureCreated();DatabaseSchemaUpdater.Apply(fresh);
+        var legacyFresh=Clone(1);foreach(var r in legacyFresh){r.Data.Remove("Type");r.Data.Remove("ParentWorkstationId");}
+        FirebaseCloudStorage.Apply(fresh,legacyFresh,false);
+        Check(fresh.Workstations.AsNoTracking().All(w=>w.Type=="Arbeitsplatz"&&w.ParentWorkstationId is null),"Legacy payload into empty database did not use defaults");
+
+        Check(WorkstationHierarchy.FindCycleBreakIds(new Dictionary<int,int?>{{1,1},{2,3},{3,2},{4,99},{5,null}}).OrderBy(x=>x).SequenceEqual(new[]{1,2}),"Cycle break detection missed self/cycle or flagged orphan");
+    }
+
     private static void CloudFailedBootstrapPreservesCache()
     {
         using var fixture=new CloudFixture();fixture.Connect();

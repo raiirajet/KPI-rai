@@ -384,6 +384,41 @@ public static class WorkstationHierarchy
                    "Bitte einen anderen übergeordneten Arbeitsplatz wählen.";
         return null;
     }
+
+    /// <summary>
+    /// Arbeitsplatz-Ids, deren Elternverweis gelöscht werden muss, um alle
+    /// Hierarchie-Zyklen aufzubrechen (je Zyklus deterministisch die kleinste
+    /// Id, Selbstverweis eingeschlossen). Für den Cloud-Abgleich (V7), falls
+    /// ein fremder/älterer Datenstand einen Kreis enthält. Verweise auf
+    /// fehlende Arbeitsplätze (Waisen) sind kein Zyklus und bleiben stehen.
+    /// </summary>
+    public static List<int> FindCycleBreakIds(IReadOnlyDictionary<int, int?> parentById)
+    {
+        var breaks = new List<int>();
+        var done = new HashSet<int>();
+        foreach (var start in parentById.Keys.OrderBy(x => x))
+        {
+            if (done.Contains(start))
+                continue;
+            var path = new List<int>();
+            var position = new Dictionary<int, int>();
+            int? current = start;
+            while (current is int id && parentById.ContainsKey(id) && !done.Contains(id))
+            {
+                if (position.TryGetValue(id, out var index))
+                {
+                    breaks.Add(path.Skip(index).Min());
+                    break;
+                }
+                position[id] = path.Count;
+                path.Add(id);
+                current = parentById[id];
+            }
+            foreach (var node in path)
+                done.Add(node);
+        }
+        return breaks;
+    }
 }
 
 /// <summary>Aggregierte Besetzung einer obersten Hierarchie-Ebene inkl. aller Unterebenen.</summary>

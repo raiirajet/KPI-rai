@@ -97,6 +97,12 @@ public static class FirebaseCloudStorage
         foreach(var field in Schema[kind]!["fields"]!.AsObject())
         {
             var value=entry.Property(field.Key).CurrentValue;
+            // V7: Typ nie leer senden; Elternverweis nur, wenn der übergeordnete
+            // Arbeitsplatz lokal wirklich existiert und nicht man selbst ist.
+            // Sonst würde der Server den Import/Abgleich als fehlende Beziehung
+            // ablehnen (Waise wird als oberste Ebene gesendet).
+            if(kind=="Workstation"&&field.Key=="Type"&&string.IsNullOrWhiteSpace(value as string))value="Arbeitsplatz";
+            if(kind=="Workstation"&&field.Key=="ParentWorkstationId"&&value is not null&&(Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture)==identity.LocalKey||Convert.ToInt32(Sql(db,"SELECT COUNT(*) FROM Workstations WHERE Id=@id",("@id",value)))==0))value=null;
             if(value is not null && field.Value!["reference"] is {} target) record.Data[field.Key]=Reference(db,target.GetValue<string>(),value);
             else record.Data[field.Key]=JsonSerializer.SerializeToNode(value,entry.Property(field.Key).Metadata.ClrType);
         }
@@ -175,12 +181,26 @@ public static class FirebaseCloudStorage
             else
             {
                 var data=(JsonObject)r.Data.DeepClone();TransformHistorical(db,data,r.Kind,false);
+                // V7: Optionale Felder (Workstation.Type/ParentWorkstationId)
+                // fehlen in Datensätzen älterer Clients. Fehlend heisst „nicht
+                // bekannt“, nicht „löschen“: Beim Update bleibt der lokale Wert
+                // stehen, beim Insert gilt der Schema-Default. Ein ausdrücklich
+                // gesendetes null (Parent) löscht die Zuordnung dagegen.
+                var rowExists=Schema[r.Kind]!["fields"]!.AsObject().Any(f=>!data.ContainsKey(f.Key)&&f.Value!["optional"]?.GetValue<bool>()==true)
+                    && Convert.ToInt32(Sql(db,$"SELECT COUNT(*) FROM \"{type.GetTableName()}\" WHERE {where}",values.Select(k=>("@"+k.Key,k.Value)).ToArray()))>0;
                 foreach(var field in Schema[r.Kind]!["fields"]!.AsObject())
                 {
+                    if(!data.ContainsKey(field.Key)&&field.Value!["optional"]?.GetValue<bool>()==true)
+                    {
+                        if(rowExists)continue;
+                        values[field.Key]=field.Value!["default"]?.GetValue<string>();
+                        continue;
+                    }
                     var node=data[field.Key];object? value;
-                    if(node is null)value=null;
-                    else if(field.Value!["reference"] is {} target)value=long.Parse(EnsureLocal(db,target.GetValue<string>(),node.GetValue<string>(),new()).LocalKey,System.Globalization.CultureInfo.InvariantCulture);
+                    if(node is null)value=field.Value!["default"]?.GetValue<string>();
+                    else if(field.Value!["reference"] is {} target)value=r.Kind=="Workstation"&&field.Key=="ParentWorkstationId"&&node.GetValue<string>()==r.Id?null:long.Parse(EnsureLocal(db,target.GetValue<string>(),node.GetValue<string>(),new()).LocalKey,System.Globalization.CultureInfo.InvariantCulture);
                     else value=field.Value!["type"]!.GetValue<string>() switch { "number"=>double.Parse(node.ToJsonString(),System.Globalization.CultureInfo.InvariantCulture),"boolean"=>node.GetValue<bool>()?1L:0L,"date"=>DateTime.Parse(node.GetValue<string>(),System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.RoundtripKind),"time"=>TimeSpan.Parse(node.GetValue<string>(),System.Globalization.CultureInfo.InvariantCulture),_=>node.GetValue<string>() };
+                    if(r.Kind=="Workstation"&&field.Key=="Type"&&string.IsNullOrWhiteSpace(value as string))value="Arbeitsplatz";
                     values[field.Key]=value;
                 }
                 var names=values.Keys.ToArray();var columns=string.Join(',',names.Select(n=>$"\"{n}\""));var parameters=string.Join(',',names.Select(n=>"@"+n));
@@ -190,6 +210,22 @@ public static class FirebaseCloudStorage
             if(r.Kind=="UserMessage")Sql(db,"INSERT OR IGNORE INTO CloudMessageIds(LocalId,GlobalId) VALUES(@local,@global)",("@local",long.Parse(identity.LocalKey,System.Globalization.CultureInfo.InvariantCulture)),("@global",r.Id));
             Sql(db,"UPDATE CloudRowIds SET Version=@v WHERE Kind=@kind AND GlobalId=@id",("@v",r.Version),("@kind",r.Kind),("@id",r.Id));
         }
+        SanitizeWorkstationHierarchy(db,false);
+    }
+    // V7: Hierarchie nach einem Cloud-Abgleich defensiv bereinigen, statt den
+    // Abgleich abzubrechen. Zyklen/Selbstverweise werden aufgebrochen (der
+    // betroffene Arbeitsplatz wird oberste Ebene). Elternverweise auf noch
+    // nicht vorhandene Arbeitsplätze bleiben zunächst stehen (der Eltern-
+    // Datensatz kann in einer späteren Seite kommen; EnsureLocal hat die
+    // lokale Id schon reserviert) und werden nur mit clearDanglingParents
+    // gelöscht, wenn der vollständige Stand geladen ist.
+    internal static void SanitizeWorkstationHierarchy(AppDbContext db,bool clearDanglingParents)
+    {
+        var rows=Query(db,"SELECT Id,ParentWorkstationId FROM Workstations");
+        var parentById=rows.ToDictionary(r=>Convert.ToInt32(r[0]),r=>r[1] is DBNull?null:(int?)Convert.ToInt32(r[1]));
+        var clear=new HashSet<int>(WorkstationHierarchy.FindCycleBreakIds(parentById));
+        if(clearDanglingParents)foreach(var pair in parentById)if(pair.Value is int parent&&!parentById.ContainsKey(parent))clear.Add(pair.Key);
+        foreach(var id in clear)Sql(db,"UPDATE Workstations SET ParentWorkstationId=NULL WHERE Id=@id",("@id",id));
     }
     internal static string Metadata(AppDbContext db,string name) => Convert.ToString(Sql(db,"SELECT Value FROM CloudMetadata WHERE Name=@name",("@name",name)))??"";
     internal static void Metadata(AppDbContext db,string name,string value)=>Sql(db,"INSERT INTO CloudMetadata(Name,Value) VALUES(@name,@value) ON CONFLICT(Name) DO UPDATE SET Value=excluded.Value",("@name",name),("@value",value));

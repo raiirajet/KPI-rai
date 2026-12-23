@@ -85,6 +85,18 @@
         "type": "string",
         "nullable": false
       },
+      "Type": {
+        "type": "string",
+        "nullable": false,
+        "optional": true,
+        "default": "Arbeitsplatz"
+      },
+      "ParentWorkstationId": {
+        "type": "reference",
+        "nullable": true,
+        "reference": "Workstation",
+        "optional": true
+      },
       "MinimumStaff": {
         "type": "number",
         "nullable": false,

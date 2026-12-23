@@ -87,6 +87,10 @@ public static class FirebaseCompanySync
                 if(retainedCredential is {} credential)FirebaseCloudStorage.Sql(db,"UPDATE UserAccounts SET PasswordHash=@hash,PasswordSalt=@salt WHERE Id=@id",("@hash",credential.Hash),("@salt",credential.Salt),("@id",profile.SourceUserId));
                 FirebaseCloudStorage.Metadata(db,"credentialVersion",profile.CredentialVersion);
                 FirebaseCloudStorage.Metadata(db,"dataSetId",profile.DataSetId!);FirebaseCloudStorage.Metadata(db,"sequence",sequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                // V7: Elternverweis auf einen nicht (mehr) vorhandenen
+                // Arbeitsplatz macht den Arbeitsplatz zur obersten Ebene,
+                // statt den ganzen Download abzubrechen.
+                FirebaseCloudStorage.SanitizeWorkstationHierarchy(db,true);
                 if(FirebaseCloudStorage.Query(db,"PRAGMA foreign_key_check").Count>0)throw new InvalidOperationException("Der Download enthält unvollständige Datenbeziehungen. Bitte erneut versuchen.");
                 FirebaseCloudStorage.Sql(db,"PRAGMA foreign_keys=ON");
             }
@@ -190,7 +194,12 @@ public static class FirebaseCompanySync
             {
                 page=await FirebaseCompanyClient.CallAsync<CloudDataPage>("cloudPullChanges",new { dataSetId=profile.DataSetId,after=seq,userSetVersion=profile.UserSetVersion },token).ConfigureAwait(false);
                 using var tx=db.Database.BeginTransaction();FirebaseCloudStorage.Sql(db,"PRAGMA defer_foreign_keys=ON");
-                FirebaseCloudStorage.Apply(db,page.Records);ApplyUsers(db,page.Users,profile);if(page.Users.Count>0)profile.UserSetVersion=page.UserSetVersion;seq=page.Sequence;FirebaseCloudStorage.Metadata(db,"sequence",seq.ToString(System.Globalization.CultureInfo.InvariantCulture));tx.Commit();
+                FirebaseCloudStorage.Apply(db,page.Records);ApplyUsers(db,page.Users,profile);if(page.Users.Count>0)profile.UserSetVersion=page.UserSetVersion;seq=page.Sequence;FirebaseCloudStorage.Metadata(db,"sequence",seq.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                // V7: Erst wenn keine weitere Seite folgt, ist ein fehlender
+                // übergeordneter Arbeitsplatz wirklich eine Waise (oberste
+                // Ebene) und kein noch ausstehender Datensatz.
+                if(!page.HasMore)FirebaseCloudStorage.SanitizeWorkstationHierarchy(db,true);
+                tx.Commit();
                 if(page.Records.Count>0)DataApplied?.Invoke();
                 if(page.LicenseValidUntilUtc!=default)profile.LicenseValidUntilUtc=page.LicenseValidUntilUtc;
                 if(page.CompanyName is not null)profile.CompanyName=page.CompanyName;

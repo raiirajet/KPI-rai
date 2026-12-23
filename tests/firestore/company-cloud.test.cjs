@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const { CompanyCloudStore } = require('../../online-weekplan/functions/company-cloud-store');
-const { schema } = require('../../online-weekplan/functions/cloud-validation');
+const { schema, validateRecord, workstationCycleIds } = require('../../online-weekplan/functions/cloud-validation');
 let app,db,store; const guid=()=>crypto.randomUUID().replaceAll('-','');const prefixes=[];
 before(()=>{app=initializeApp({projectId:'demo-solutioncompakt-cloud'},'cloud-tests');db=getFirestore(app);store=new CompanyCloudStore(db);});
 after(async()=>{for(const ref of prefixes)await db.recursiveDelete(ref);await deleteApp(app);});
@@ -138,4 +138,33 @@ test('abandoned imports are cleaned without deleting the active or recently touc
   const abandoned=guid(),recent=guid();await f.ref.collection('dataSets').doc(abandoned).set({status:'validating',createdAtUtc:'2000-01-01T00:00:00Z'});
   await f.ref.collection('dataSets').doc(recent).set({status:'uploading',createdAtUtc:'2000-01-01T00:00:00Z',lastTouchedAtUtc:new Date().toISOString()});
   assert.equal(await cleanCloudImports(db,f.ref),1);assert.ok((await f.ref.collection('dataSets').doc(active).get()).exists);assert.ok((await f.ref.collection('dataSets').doc(recent).get()).exists);
+});
+test('workstation type and hierarchy are optional for legacy clients but validated when present',async()=>{
+  const legacy=record('Workstation');delete legacy.data.Type;delete legacy.data.ParentWorkstationId;
+  validateRecord(legacy);
+  const parent=record('Workstation',guid(),{Type:'Station',ParentWorkstationId:null});
+  const child=record('Workstation',guid(),{Type:'Zimmer',ParentWorkstationId:parent.id});
+  validateRecord(parent);validateRecord(child);
+  assert.throws(()=>validateRecord(record('Workstation',guid(),{Type:'  '})),e=>e.status===400);
+  const self=record('Workstation');self.data.ParentWorkstationId=self.id;
+  assert.throws(()=>validateRecord(self),e=>e.status===400);
+  assert.throws(()=>validateRecord(record('Workstation',guid(),{ParentWorkstationId:'not-an-id'})),e=>e.status===400);
+  const unknown=record('Workstation');unknown.data.FutureField='x';
+  assert.throws(()=>validateRecord(unknown),e=>e.status===400);
+  assert.deepEqual(workstationCycleIds(new Map([['a','b'],['b','a'],['c','missing'],['d',null]])).sort(),['a','b']);
+});
+test('workstation hierarchy syncs, parent deletion nulls children and cycles are rejected',async()=>{
+  const f=await fixture();
+  const parent=record('Workstation',guid(),{Name:'Station A',Type:'Station',ParentWorkstationId:null});
+  const child=record('Workstation',guid(),{Name:'Zimmer 101',Type:'Zimmer',ParentWorkstationId:parent.id});
+  const dataSetId=await seed(f,[parent,child]);
+  const boot=await store.bootstrap(f.claims,f.device,{});
+  assert.equal(boot.records.find(r=>r.id===child.id).data.ParentWorkstationId,parent.id);
+  assert.equal(boot.records.find(r=>r.id===child.id).data.Type,'Zimmer');
+  await rejected(()=>store.apply(f.claims,f.device,{dataSetId,operationId:guid(),records:[
+    {...parent,baseVersion:1,data:{...parent.data,ParentWorkstationId:child.id}},
+    {...child,baseVersion:1,data:{...child.data,ParentWorkstationId:parent.id}}]}),422);
+  const result=await store.apply(f.claims,f.device,{dataSetId,operationId:guid(),records:[{...parent,baseVersion:1,deleted:true,data:{}}]});
+  assert.equal(result.records.find(r=>r.id===child.id).data.ParentWorkstationId,null);
+  assert.equal(result.records.find(r=>r.id===child.id).data.Type,'Zimmer');
 });

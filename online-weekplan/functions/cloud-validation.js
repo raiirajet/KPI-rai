@@ -11,6 +11,9 @@ function validateRecord(record) {
   for (const key of Object.keys(record.data)) if (!Object.hasOwn(fields,key)) throw new CloudError(400, `Nicht erlaubtes Feld: ${key}`);
   for (const [key, field] of Object.entries(fields)) {
     const v = record.data[key];
+    // Optionale Felder (z. B. Workstation.Type/ParentWorkstationId seit V7)
+    // dürfen in Payloads älterer Clients fehlen; vorhanden müssen sie gültig sein.
+    if (v === undefined && field.optional) continue;
     if (v === null && field.nullable) continue;
     const valid = field.type === 'reference' ? id(v) : field.type === 'date' ? typeof v === 'string' && Number.isFinite(Date.parse(v)) : field.type === 'time' ? typeof v === 'string' && /^(-?\d+\.)?\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(v) : typeof v === field.type && (field.type !== 'number' || Number.isFinite(v));
     if (field.integer && !Number.isSafeInteger(v)) throw new CloudError(400,`Ganzzahl erforderlich: ${key}`);
@@ -20,6 +23,8 @@ function validateRecord(record) {
   if(record.kind==='EmployeeQualification' && record.id!==crypto.createHash('sha256').update(record.kind+':'+record.data.EmployeeId+':'+record.data.QualificationId).digest('hex').slice(0,32))throw new CloudError(400,'Ungültige Qualifikationszuordnung.');
   if (record.kind === 'EmployeeQualification' && (!Number.isInteger(record.data.Level) || record.data.Level < 0 || record.data.Level > 5)) throw new CloudError(400, 'Ungültige Qualifikationsstufe.');
   if (record.kind === 'Workstation' && (record.data.MinimumStaff < 0 || record.data.OptimalStaff < record.data.MinimumStaff || record.data.MaximumStaff < record.data.OptimalStaff)) throw new CloudError(400, 'Ungültige Besetzungsgrenzen.');
+  if (record.kind === 'Workstation' && record.data.Type !== undefined && !record.data.Type.trim()) throw new CloudError(400, 'Ungültiger Arbeitsplatztyp.');
+  if (record.kind === 'Workstation' && record.data.ParentWorkstationId === record.id) throw new CloudError(400, 'Ein Arbeitsplatz kann nicht sein eigener übergeordneter Arbeitsplatz sein.');
   if (record.kind === 'ShiftHandover' && (!['Normal','Hoch','Kritisch'].includes(record.data.Priority) || !['Offen','Bestätigt','Erledigt'].includes(record.data.Status))) throw new CloudError(400, 'Ungültiger Übergabestatus.');
   if (record.kind === 'RecycleBinItem') {
     if (!['Employee','ProductionOrder','ProductionActual','DowntimeEntry'].includes(record.data.EntityType) || !id(record.data.EntityId)) throw new CloudError(400, 'Ungültiger Papierkorbeintrag.');
@@ -28,6 +33,27 @@ function validateRecord(record) {
       if (Object.keys(snapshot).some(k => k !== 'Id' && !Object.hasOwn(allowed,k))) throw new CloudError(400, 'Ungültige Archivfelder.');
     }
   }
+}
+// Arbeitsplatz-Ids, die in einem Hierarchie-Zyklus liegen (Selbstverweis
+// eingeschlossen). parentById: Map Id -> ParentWorkstationId oder null.
+// Verweise auf unbekannte Ids gelten als oberste Ebene (Waise), kein Zyklus.
+function workstationCycleIds(parentById) {
+  const inCycle = new Set(), done = new Set();
+  for (const start of parentById.keys()) {
+    if (done.has(start)) continue;
+    const path = [], position = new Map();
+    let current = start;
+    while (current && parentById.has(current) && !done.has(current)) {
+      if (position.has(current)) {
+        for (let i = position.get(current); i < path.length; i++) inCycle.add(path[i]);
+        break;
+      }
+      position.set(current, path.length); path.push(current);
+      current = parentById.get(current) || null;
+    }
+    for (const node of path) done.add(node);
+  }
+  return [...inCycle];
 }
 function uniqueKeys(record) {
   if (record.deleted) return [];
@@ -41,4 +67,4 @@ function messageInput(request) {
   if (!id(request.operationId) || !Number.isSafeInteger(request.recipientUserId) || request.recipientUserId < 1 || typeof request.body !== 'string' || !request.body.trim() || request.body.trim().length > 4000 || typeof request.subject !== 'string' || request.subject.trim().length > 120) throw new CloudError(400, 'Ungültiger Hinweis.');
   return { subject: request.subject.trim() || 'Hinweis', body: request.body.trim(), priority: request.priority === 'Wichtig' ? 'Wichtig' : 'Normal' };
 }
-module.exports = { CloudError, schema, id, validateRecord, uniqueKeys, messageInput };
+module.exports = { CloudError, schema, id, validateRecord, uniqueKeys, messageInput, workstationCycleIds };
