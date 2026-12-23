@@ -20,8 +20,12 @@ public sealed class SetupShiftDraft
     public string EndText { get; set; } = "15:30";
     public int BreakMinutes { get; set; } = 30;
 
-    public bool TryParseTimes(out TimeSpan start, out TimeSpan end) =>
-        TimeSpan.TryParse(StartText, out start) && TimeSpan.TryParse(EndText, out end);
+    public bool TryParseTimes(out TimeSpan start, out TimeSpan end)
+    {
+        var startOk = TimeSpan.TryParse(StartText, out start);
+        var endOk = TimeSpan.TryParse(EndText, out end);
+        return startOk && endOk;
+    }
 }
 
 /// <summary>Editierbarer Qualifikations-Vorschlag im Assistenten.</summary>
