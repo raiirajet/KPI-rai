@@ -120,7 +120,7 @@
                         <StackPanel Margin="0,0,0,12">
                             <TextBlock Text="Beschreibung / Notizen" Style="{StaticResource FieldLabelTextStyle}" />
                             <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
-                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="38" />
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" />
                         </StackPanel>
 
                         <StackPanel Margin="0,0,0,12">
