@@ -336,9 +336,19 @@ public static class SetupWizardService
         }
 
         // Mitarbeitende optional schnell erfassen (Name pro Zeile).
-        var existingEmployees = db.Employees.AsNoTracking()
-            .Select(x => x.FirstName + " " + x.LastName).ToList()
+        var existingEmployeeRows = db.Employees.AsNoTracking()
+            .Select(x => new { x.FirstName, x.LastName, x.PersonnelNumber }).ToList();
+        var existingEmployees = existingEmployeeRows
+            .Select(x => x.FirstName + " " + x.LastName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Personalnummer ist eindeutig: fortlaufend ab der höchsten
+        // vorhandenen Nummer vergeben, Kollisionen überspringen.
+        var usedPersonnelNumbers = existingEmployeeRows
+            .Select(x => x.PersonnelNumber)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var nextPersonnelNumber = existingEmployeeRows
+            .Select(x => int.TryParse(x.PersonnelNumber, out var number) ? number : 0)
+            .DefaultIfEmpty(1000).Max();
         var employeesCreated = 0;
         foreach (var fullName in draft.EmployeeNames)
         {
@@ -349,8 +359,15 @@ public static class SetupWizardService
             }
             var parts = fullName.Split(' ', 2,
                 StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string personnelNumber;
+            do
+            {
+                nextPersonnelNumber++;
+                personnelNumber = nextPersonnelNumber.ToString();
+            } while (!usedPersonnelNumbers.Add(personnelNumber));
             db.Employees.Add(new Employee
             {
+                PersonnelNumber = personnelNumber,
                 FirstName = parts[0],
                 LastName = parts.Length > 1 ? parts[1] : string.Empty,
                 IsActive = true
