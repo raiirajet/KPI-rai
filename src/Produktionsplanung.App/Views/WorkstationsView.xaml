@@ -10,7 +10,7 @@
 
         <StackPanel Margin="{StaticResource PageHeaderSpacing}">
             <TextBlock Text="{Binding WorkplacesLabel}" Style="{StaticResource PageTitleTextStyle}" />
-            <TextBlock Text="Besetzung, Qualifikationen und individuelle Schichtmodelle verwalten."
+            <TextBlock Text="Besetzung, Qualifikationen, Hierarchie (z. B. Station → Zimmer → Bett, Linie → Maschine) und individuelle Schichtmodelle verwalten."
                        Style="{StaticResource PageSubtitleTextStyle}"
                        Margin="0,4,0,0" />
         </StackPanel>
@@ -30,7 +30,8 @@
                           SelectionMode="Single"
                           CanUserAddRows="False">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="1.35*" />
+                        <DataGridTextColumn Header="Name" Binding="{Binding IndentedName}" Width="1.35*" />
+                        <DataGridTextColumn Header="Pfad" Binding="{Binding HierarchyPath}" Width="1.6*" />
                         <DataGridTextColumn Header="Typ" Binding="{Binding Type}" Width="0.8*" />
                         <DataGridTextColumn Header="Bereich" Binding="{Binding Area}" Width="*" />
                         <DataGridTextColumn Header="Schichtbetrieb" Binding="{Binding ShiftModelSummary}" Width="1.25*" />
@@ -74,6 +75,16 @@
                                       AutomationProperties.Name="Arbeitsplatz-Typ" />
                             <TextBlock Text="Vorschläge folgen dem Branchenprofil; eigene Typen können eingetippt werden."
                                        Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" />
+                        </StackPanel>
+
+                        <StackPanel Margin="0,0,0,12">
+                            <TextBlock Text="Übergeordneter Arbeitsplatz" Style="{StaticResource FieldLabelTextStyle}" />
+                            <ComboBox ItemsSource="{Binding ParentOptions}"
+                                      SelectedItem="{Binding SelectedParentWorkstation, Mode=TwoWay}"
+                                      DisplayMemberPath="Label"
+                                      AutomationProperties.Name="Übergeordneter Arbeitsplatz" />
+                            <TextBlock Text="Hierarchie z. B. Station → Zimmer → Bett, Linie → Maschine oder Team → Arbeitsplatz. Sich selbst und eigene untergeordnete Arbeitsplätze stehen nicht zur Auswahl."
+                                       Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
                         </StackPanel>
 
                         <Grid Margin="0,0,0,16">

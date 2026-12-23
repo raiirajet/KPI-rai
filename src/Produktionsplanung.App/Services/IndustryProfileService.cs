@@ -47,21 +47,31 @@ public sealed class IndustryProfile
 
 public sealed record IndustryShiftTemplate(string Name, TimeSpan StartTime, TimeSpan EndTime, int BreakMinutes);
 
+/// <summary>
+/// Beispiel-Arbeitsplatz einer Branche. ParentName verknüpft ihn in der
+/// Hierarchie unter einem anderen Beispiel-Arbeitsplatz (z. B. Zimmer unter
+/// Station, Bett unter Zimmer); Eltern stehen in der Liste immer vor Kindern.
+/// </summary>
 public sealed record IndustryWorkstationTemplate(
-    string Name, string Area, string Type, int MinimumStaff, int OptimalStaff, int MaximumStaff);
+    string Name, string Area, string Type, int MinimumStaff, int OptimalStaff, int MaximumStaff,
+    string? ParentName = null);
 
 public sealed record IndustryTemplateResult(
     int QualificationsCreated,
     int ShiftsCreated,
     int WorkstationsCreated,
-    IReadOnlyList<string> CreatedNames)
+    IReadOnlyList<string> CreatedNames,
+    int HierarchiesLinked = 0)
 {
     public int TotalCreated => QualificationsCreated + ShiftsCreated + WorkstationsCreated;
 
-    public string Summary => TotalCreated == 0
+    public string Summary => TotalCreated == 0 && HierarchiesLinked == 0
         ? "Alle Branchen-Vorlagen sind bereits vorhanden – es wurde nichts angelegt."
         : $"Branchen-Vorlagen übernommen: {QualificationsCreated} Qualifikation(en), " +
           $"{ShiftsCreated} Schicht(en), {WorkstationsCreated} Arbeitsplatz/Arbeitsplätze neu angelegt" +
+          (HierarchiesLinked > 0
+              ? $", {HierarchiesLinked} bestehende Arbeitsplätze in die Hierarchie eingeordnet"
+              : string.Empty) +
           (CreatedNames.Count > 0 ? $" ({string.Join(", ", CreatedNames)})" : string.Empty) +
           ". Bestehende Daten wurden nicht verändert.";
 }
@@ -101,6 +111,8 @@ public static class IndustryProfiles
             DefaultWorkstations = new[]
             {
                 new IndustryWorkstationTemplate("Linie 1", "Produktion", "Linie", 3, 4, 5),
+                new IndustryWorkstationTemplate("Maschine 1", "Produktion", "Maschine", 1, 1, 2, "Linie 1"),
+                new IndustryWorkstationTemplate("Verpackungsanlage", "Produktion", "Anlage", 1, 2, 3, "Linie 1"),
                 new IndustryWorkstationTemplate("Verpackung", "Verpackung", "Arbeitsplatz", 3, 5, 6),
                 new IndustryWorkstationTemplate("Qualitätskontrolle", "Qualität", "Arbeitsplatz", 1, 1, 2)
             }
@@ -132,7 +144,10 @@ public static class IndustryProfiles
             DefaultWorkstations = new[]
             {
                 new IndustryWorkstationTemplate("Station A", "Pflege", "Station", 4, 6, 8),
-                new IndustryWorkstationTemplate("Zimmer 101", "Station A", "Zimmer", 1, 1, 2),
+                new IndustryWorkstationTemplate("Zimmer 101", "Station A", "Zimmer", 1, 1, 2, "Station A"),
+                new IndustryWorkstationTemplate("Bett 101.1", "Station A", "Bett", 0, 1, 1, "Zimmer 101"),
+                new IndustryWorkstationTemplate("Zimmer 102", "Station A", "Zimmer", 1, 1, 2, "Station A"),
+                new IndustryWorkstationTemplate("Bett 102.1", "Station A", "Bett", 0, 1, 1, "Zimmer 102"),
                 new IndustryWorkstationTemplate("Notfall", "Notfall", "Notfall", 3, 5, 7),
                 new IndustryWorkstationTemplate("OP-Saal 1", "OP", "OP-Saal", 3, 4, 6)
             },
@@ -163,7 +178,8 @@ public static class IndustryProfiles
             DefaultWorkstations = new[]
             {
                 new IndustryWorkstationTemplate("Team Administration", "Büro", "Team", 2, 4, 8),
-                new IndustryWorkstationTemplate("Empfang", "Büro", "Arbeitsplatz", 1, 1, 2),
+                new IndustryWorkstationTemplate("Empfang", "Büro", "Arbeitsplatz", 1, 1, 2, "Team Administration"),
+                new IndustryWorkstationTemplate("Arbeitsplatz Administration 1", "Büro", "Arbeitsplatz", 1, 1, 1, "Team Administration"),
                 new IndustryWorkstationTemplate("Besprechungsraum 1", "Büro", "Besprechungsraum", 0, 1, 10),
                 new IndustryWorkstationTemplate("Homeoffice", "Remote", "Homeoffice", 0, 5, 20)
             }
@@ -200,9 +216,11 @@ public static class IndustryProfileService
 {
     /// <summary>
     /// Legt fehlende Standard-Qualifikationen, Standard-Schichten und
-    /// Beispiel-Arbeitsplätze des Profils an. Vorhandene Datensätze
-    /// (gleicher Name, Gross-/Kleinschreibung egal) bleiben unverändert;
-    /// es wird nichts überschrieben oder gelöscht.
+    /// Beispiel-Arbeitsplätze des Profils an, inklusive Beispiel-Hierarchie
+    /// (z. B. Station → Zimmer → Bett). Vorhandene Datensätze (gleicher Name,
+    /// Gross-/Kleinschreibung egal) bleiben unverändert; nur ein noch leerer
+    /// Eltern-Arbeitsplatz wird aus der Vorlage eingeordnet. Es wird nichts
+    /// überschrieben oder gelöscht.
     /// </summary>
     public static IndustryTemplateResult ApplyTemplates(IndustryProfile profile)
     {
@@ -250,20 +268,40 @@ public static class IndustryProfileService
         // Neue Schichten brauchen ihre Id für die Schichtregeln der Beispiel-Arbeitsplätze.
         db.SaveChanges();
 
-        var existingWorkstations = db.Workstations.AsNoTracking()
-            .Select(x => x.Name)
+        // Bestehende Arbeitsplätze (getrackt), damit Beispiel-Hierarchien auch
+        // dann verknüpft werden, wenn Eltern/Kinder schon vorhanden sind.
+        var workstationsByName = db.Workstations
             .ToList()
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
         var workstationsCreated = 0;
+        var hierarchiesLinked = 0;
         foreach (var template in profile.DefaultWorkstations)
         {
-            if (!existingWorkstations.Add(template.Name))
+            Workstation? parent = null;
+            if (template.ParentName is not null)
+                workstationsByName.TryGetValue(template.ParentName, out parent);
+
+            if (workstationsByName.TryGetValue(template.Name, out var existing))
+            {
+                // Nur einordnen, wenn noch kein Eltern-Arbeitsplatz gesetzt ist;
+                // eine bewusst gesetzte Hierarchie wird nie überschrieben.
+                if (existing.ParentWorkstationId is null && parent is not null &&
+                    !WorkstationHierarchy.WouldCreateCycle(
+                        workstationsByName.Values.ToList(), existing.Id, parent.Id))
+                {
+                    existing.ParentWorkstationId = parent.Id;
+                    hierarchiesLinked++;
+                }
                 continue;
+            }
+
             var workstation = new Workstation
             {
                 Name = template.Name,
                 Area = template.Area,
                 Type = template.Type,
+                ParentWorkstationId = parent?.Id,
                 MinimumStaff = template.MinimumStaff,
                 OptimalStaff = template.OptimalStaff,
                 MaximumStaff = template.MaximumStaff,
@@ -271,6 +309,7 @@ public static class IndustryProfileService
             };
             db.Workstations.Add(workstation);
             db.SaveChanges();
+            workstationsByName[template.Name] = workstation;
 
             foreach (var shiftTemplate in profile.DefaultShifts)
             {
@@ -294,6 +333,7 @@ public static class IndustryProfileService
         }
 
         db.SaveChanges();
-        return new IndustryTemplateResult(qualificationsCreated, shiftsCreated, workstationsCreated, created);
+        return new IndustryTemplateResult(
+            qualificationsCreated, shiftsCreated, workstationsCreated, created, hierarchiesLinked);
     }
 }

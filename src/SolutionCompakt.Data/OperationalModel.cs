@@ -30,6 +30,11 @@ public static class OperationalModel
         m.Entity<EmployeeQualification>().HasOne(x => x.Employee).WithMany(x => x.Qualifications).HasForeignKey(x => x.EmployeeId);
         m.Entity<EmployeeQualification>().HasOne(x => x.Qualification).WithMany(x => x.Employees).HasForeignKey(x => x.QualificationId);
         m.Entity<Workstation>().HasOne(x => x.RequiredQualification).WithMany().HasForeignKey(x => x.RequiredQualificationId).OnDelete(DeleteBehavior.SetNull);
+        // Arbeitsplatz-Hierarchie (Station -> Zimmer -> Bett, Linie -> Maschine):
+        // Selbstreferenz, Kinder werden beim Löschen des Elternteils nicht mitgelöscht,
+        // sondern auf oberste Ebene gesetzt (App blockiert das Löschen mit Kindern zusätzlich).
+        m.Entity<Workstation>().HasIndex(x => x.ParentWorkstationId);
+        m.Entity<Workstation>().HasOne(x => x.ParentWorkstation).WithMany().HasForeignKey(x => x.ParentWorkstationId).OnDelete(DeleteBehavior.SetNull);
         m.Entity<WorkstationShiftRule>().HasIndex(x => new { x.WorkstationId, x.ShiftId }).IsUnique();
         m.Entity<WorkstationShiftRule>().HasOne(x => x.Workstation).WithMany(x => x.ShiftRules).HasForeignKey(x => x.WorkstationId).OnDelete(DeleteBehavior.Cascade);
         m.Entity<WorkstationShiftRule>().HasOne(x => x.Shift).WithMany().HasForeignKey(x => x.ShiftId).OnDelete(DeleteBehavior.Restrict);

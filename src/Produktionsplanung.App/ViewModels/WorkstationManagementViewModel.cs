@@ -12,6 +12,7 @@ namespace Produktionsplanung.App.ViewModels;
 public partial class WorkstationManagementViewModel : ObservableObject
 {
     public ObservableCollection<Workstation> Workstations { get; } = new();
+    public ObservableCollection<WorkstationParentOption> ParentOptions { get; } = new();
     public ObservableCollection<WorkstationQualificationOption> Qualifications { get; } = new();
     public ObservableCollection<WorkstationShiftRuleRow> ShiftRules { get; } = new();
     public IReadOnlyList<QualificationLevelOption> SkillLevels { get; } = QualificationLevelCatalog.RequirementChoices;
@@ -26,6 +27,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
     [ObservableProperty] private string name = string.Empty;
     [ObservableProperty] private string area = string.Empty;
     [ObservableProperty] private string type = "Arbeitsplatz";
+    [ObservableProperty] private WorkstationParentOption? selectedParentWorkstation;
     [ObservableProperty] private int minimumStaff = 1;
     [ObservableProperty] private int optimalStaff = 1;
     [ObservableProperty] private int maximumStaff = 1;
@@ -51,6 +53,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
         SelectedRequiredQualificationLevel = SkillLevels.FirstOrDefault(x => x.Level == Math.Clamp(value.RequiredQualificationLevel, 1, QualificationLevelCatalog.MaxLevel))
                                              ?? SkillLevels.First(x => x.Level == QualificationLevelCatalog.Qualified);
         IsActive = value.IsActive;
+        RebuildParentOptions(value.Id, value.ParentWorkstationId);
         LoadShiftRules(value.Id);
         StatusMessage = string.Empty;
     }
@@ -68,6 +71,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
         SelectedRequiredQualification = Qualifications.FirstOrDefault(x => x.Id is null);
         SelectedRequiredQualificationLevel = SkillLevels.First(x => x.Level == QualificationLevelCatalog.Qualified);
         IsActive = true;
+        RebuildParentOptions(null, null);
         LoadShiftRules(null);
         ApplyShiftPreset("1");
         StatusMessage = string.Empty;
@@ -151,6 +155,28 @@ public partial class WorkstationManagementViewModel : ObservableObject
 
         using var db = new AppDbContext();
 
+        var parentWorkstationId = SelectedParentWorkstation?.Id;
+        var allWorkstations = db.Workstations.AsNoTracking()
+            .Select(x => new { x.Id, x.Name, x.ParentWorkstationId })
+            .ToList()
+            .Select(x => new Workstation
+            {
+                Id = x.Id,
+                Name = x.Name,
+                ParentWorkstationId = x.ParentWorkstationId
+            })
+            .ToList();
+        var parentError = WorkstationHierarchy.ValidateParentSelection(
+            allWorkstations, SelectedWorkstation?.Id, parentWorkstationId);
+        if (parentError is not null)
+        {
+            StatusMessage = parentError;
+            return;
+        }
+        var childCount = SelectedWorkstation is null
+            ? 0
+            : allWorkstations.Count(x => x.ParentWorkstationId == SelectedWorkstation.Id);
+
         var incompatible = 0;
         if (SelectedWorkstation is not null &&
             HaveShiftRulesChanged(db, SelectedWorkstation.Id, configuredRules))
@@ -189,6 +215,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
             entity.Name = Name.Trim();
             entity.Area = Area.Trim();
             entity.Type = string.IsNullOrWhiteSpace(Type) ? "Arbeitsplatz" : Type.Trim();
+            entity.ParentWorkstationId = parentWorkstationId;
             entity.MinimumStaff = MinimumStaff;
             entity.OptimalStaff = OptimalStaff;
             entity.MaximumStaff = MaximumStaff;
@@ -236,11 +263,14 @@ public partial class WorkstationManagementViewModel : ObservableObject
         var entityId = entity.Id;
         var hasQualification = entity.RequiredQualificationId.HasValue;
         Load(entityId);
-        StatusMessage = incompatible > 0
+        var hierarchyNote = !IsActive && childCount > 0
+            ? $" Hinweis: {childCount} untergeordnete Arbeitsplätze bleiben diesem deaktivierten Arbeitsplatz zugeordnet."
+            : string.Empty;
+        StatusMessage = (incompatible > 0
             ? $"Arbeitsplatz und Schichtmodell gespeichert. {incompatible} bestehende Produktionsschicht(en) liegen weiterhin ausserhalb des neuen Modells und wurden bewusst nicht verschoben."
             : hasQualification
                 ? "Arbeitsplatz inklusive Qualifikationspflicht und Schichtmodell gespeichert."
-                : "Arbeitsplatz inklusive Schichtmodell gespeichert.";
+                : "Arbeitsplatz inklusive Schichtmodell gespeichert.") + hierarchyNote;
     }
 
     [RelayCommand]
@@ -249,6 +279,13 @@ public partial class WorkstationManagementViewModel : ObservableObject
         if (SelectedWorkstation is null) return;
         using var db = new AppDbContext();
         var id = SelectedWorkstation.Id;
+        var childCount = db.Workstations.Count(x => x.ParentWorkstationId == id);
+        if (childCount > 0)
+        {
+            StatusMessage = $"Arbeitsplatz kann nicht entfernt werden, da ihm {childCount} untergeordnete Arbeitsplätze zugeordnet sind. " +
+                            "Bitte diese zuerst einem anderen übergeordneten Arbeitsplatz zuordnen oder entfernen.";
+            return;
+        }
         if (db.PlanningAssignments.Any(x => x.WorkstationId == id) ||
             db.ProductionOrders.Any(x => x.WorkstationId == id))
         {
@@ -284,10 +321,10 @@ public partial class WorkstationManagementViewModel : ObservableObject
             .Include(x => x.RequiredQualification)
             .Include(x => x.ShiftRules)
                 .ThenInclude(x => x.Shift)
-            .OrderBy(x => x.Name)
             .ToList();
         Workstations.Clear();
-        foreach (var item in items)
+        // Baum-Sortierung: Kinder direkt unter ihren Eltern, mit Pfad/Ebene.
+        foreach (var item in WorkstationHierarchy.SortTree(items))
         {
             item.ShiftModelSummary = BuildShiftModelSummary(item.ShiftRules);
             Workstations.Add(item);
@@ -297,8 +334,35 @@ public partial class WorkstationManagementViewModel : ObservableObject
                                         ?? Qualifications.FirstOrDefault(x => x.Id is null);
         SelectedRequiredQualificationLevel ??= SkillLevels.First(x => x.Level == QualificationLevelCatalog.Qualified);
         SelectedWorkstation = selectId is null ? null : Workstations.FirstOrDefault(x => x.Id == selectId);
+        if (SelectedWorkstation is null)
+            RebuildParentOptions(null, SelectedParentWorkstation?.Id);
         if (selectId is null && ShiftRules.Count == 0)
             LoadShiftRules(null);
+    }
+
+    /// <summary>
+    /// Auswahl für den übergeordneten Arbeitsplatz: „keiner“ plus alle
+    /// Arbeitsplätze ausser sich selbst und den eigenen Nachfahren
+    /// (Zyklus-Schutz bereits in der Auswahl).
+    /// </summary>
+    private void RebuildParentOptions(int? forWorkstationId, int? selectedParentId)
+    {
+        var descendants = forWorkstationId is int id
+            ? WorkstationHierarchy.GetDescendantIds(Workstations.ToList(), id)
+            : new HashSet<int>();
+        ParentOptions.Clear();
+        ParentOptions.Add(new WorkstationParentOption(null, "— keiner (oberste Ebene) —"));
+        foreach (var candidate in Workstations
+                     .Where(x => x.Id != forWorkstationId && !descendants.Contains(x.Id))
+                     .OrderBy(x => x.HierarchyPath, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var label = string.IsNullOrWhiteSpace(candidate.Type)
+                ? candidate.HierarchyPath
+                : $"{candidate.HierarchyPath} ({candidate.Type})";
+            ParentOptions.Add(new WorkstationParentOption(candidate.Id, label));
+        }
+        SelectedParentWorkstation = ParentOptions.FirstOrDefault(x => x.Id == selectedParentId)
+                                    ?? ParentOptions[0];
     }
 
     private void LoadShiftRules(int? workstationId)
@@ -419,6 +483,8 @@ public partial class WorkstationManagementViewModel : ObservableObject
 }
 
 public sealed record WorkstationQualificationOption(int? Id, string Name);
+
+public sealed record WorkstationParentOption(int? Id, string Label);
 
 public partial class WorkstationShiftRuleRow : ObservableObject
 {

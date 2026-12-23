@@ -43,6 +43,10 @@ public static class CentralDatabaseService
             await central.Database.ExecuteSqlRawAsync(
                 $"ALTER TABLE \"{schema}\".\"Workstations\" ADD COLUMN IF NOT EXISTS \"Type\" text NOT NULL DEFAULT 'Arbeitsplatz';",
                 cancellationToken);
+            // Arbeitsplatz-Hierarchie: übergeordneter Arbeitsplatz (null = oberste Ebene).
+            await central.Database.ExecuteSqlRawAsync(
+                $"ALTER TABLE \"{schema}\".\"Workstations\" ADD COLUMN IF NOT EXISTS \"ParentWorkstationId\" integer NULL;",
+                cancellationToken);
         }
 
         if (!await central.UserAccounts.AsNoTracking().AnyAsync(cancellationToken))
