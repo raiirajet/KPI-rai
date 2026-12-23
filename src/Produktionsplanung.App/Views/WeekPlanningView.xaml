@@ -102,7 +102,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <TextBlock Text="Mitarbeiterübersicht" Style="{StaticResource SectionHeaderTextStyle}" VerticalAlignment="Center" />
                             <ComboBox Grid.Column="1" ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
-                                      DisplayMemberPath="Name" Width="190" Height="34" VerticalAlignment="Center"
+                                      DisplayMemberPath="Name" Width="190" Height="38" VerticalAlignment="Center"
                                       ToolTip="Bereichsfilter: nur Mitarbeitende mit Einsatz in dieser Station / Linie / diesem Team anzeigen" />
                         </Grid>
                         <TextBlock Text="Arbeitsplatz (kurz), Schicht und Zeit pro Mitarbeiter und Tag; voller Pfad im Tooltip. Abwesenheiten werden direkt in der Zelle angezeigt."
@@ -175,7 +175,7 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung je Tag: {0} und Schicht}" Style="{StaticResource SectionHeaderTextStyle}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
-                                          DisplayMemberPath="Name" Width="170" Height="34" Margin="0,0,12,0" VerticalAlignment="Center"
+                                          DisplayMemberPath="Name" Width="170" Height="38" Margin="0,0,12,0" VerticalAlignment="Center"
                                           ToolTip="Bereichsfilter: nur eine Station / Linie / ein Team (inkl. Unterebenen) anzeigen" />
                                 <CheckBox Grid.Column="2" Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}"
                                           VerticalAlignment="Center" ToolTip="OK-Zeilen ausblenden; knapp/überbesetzte und nicht freigegebene Schichten bleiben sichtbar" />

@@ -142,7 +142,7 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung: {0} je Schicht}" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
-                                          DisplayMemberPath="Name" Width="190" Height="34" Margin="0,0,14,0" VerticalAlignment="Center"
+                                          DisplayMemberPath="Name" Width="190" Height="38" Margin="0,0,14,0" VerticalAlignment="Center"
                                           ToolTip="Bereichsfilter: nur eine Station / Linie / ein Team (inkl. Unterebenen) anzeigen" />
                                 <CheckBox Grid.Column="2" Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}"
                                           VerticalAlignment="Center" ToolTip="OK-Zeilen ausblenden; knapp/überbesetzte und nicht freigegebene Schichten bleiben sichtbar" />
@@ -176,7 +176,7 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <TextBlock Text="Geplante Einsätze" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
-                                          DisplayMemberPath="Name" Width="190" Height="34" Margin="0,0,10,0" VerticalAlignment="Center"
+                                          DisplayMemberPath="Name" Width="190" Height="38" Margin="0,0,10,0" VerticalAlignment="Center"
                                           ToolTip="Bereichsfilter: nur eine Station / Linie / ein Team (inkl. Unterebenen) anzeigen" />
                                 <Button Grid.Column="2" Content="+ Neue Zuweisung" Padding="14,6" Command="{Binding NewAssignmentCommand}" />
                             </Grid>
