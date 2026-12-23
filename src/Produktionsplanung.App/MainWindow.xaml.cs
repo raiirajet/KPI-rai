@@ -48,7 +48,7 @@ public partial class MainWindow : Window
         masterDataGroupCollapsed = preferences.MasterDataGroupCollapsed;
         systemGroupCollapsed = preferences.SystemGroupCollapsed;
         SetSidebarCollapsed(preferences.SidebarCollapsed, persist: false);
-        ApplyGroupVisibility();
+        ApplyIndustryProfile();
 
         inactivityTimer.Tick += InactivityTimer_Tick;
         inactivityTimer.Start();
@@ -599,14 +599,41 @@ public partial class MainWindow : Window
         ApplyGroupVisibility();
     }
 
+    /// <summary>
+    /// Wendet das aktive Branchenprofil auf die Navigation an: Begriffe anpassen und
+    /// Produktionsmodule (Aufträge, Chargen, Auftragscockpit, Ist-Produktion/OEE,
+    /// Artikel) bei Spital/Büro ausblenden. Daten bleiben unverändert erhalten.
+    /// </summary>
+    public void ApplyIndustryProfile()
+    {
+        var profile = IndustryProfiles.Current;
+        WorkstationsButton.ToolTip = $"{profile.WorkplacesLabel} & Schichten";
+        if (!sidebarCollapsed)
+            WorkstationsButton.Content = $"{profile.WorkplacesLabel} / Schichten";
+        ApplyGroupVisibility();
+    }
+
     private void ApplyGroupVisibility()
     {
+        var profile = IndustryProfiles.Current;
         ApplyGroup(PlanningGroupHeader, "ÜBERSICHT & PLANUNG", planningGroupCollapsed,
             DashboardButton, PlanningCalendarButton, WhatIfPlanningButton, WorkTimeCalendarButton);
-        ApplyGroup(ProductionGroupHeader, "PRODUKTION", productionGroupCollapsed,
-            ProductionOrdersButton, ManufacturingControlButton, ProductionActualButton, ShiftHandoverButton, AnalyticsButton, BatchesButton);
+        ApplyGroup(ProductionGroupHeader, profile.OperationsGroupTitle, productionGroupCollapsed,
+            ShiftHandoverButton, AnalyticsButton);
+        // Produktionsmodule nur im Produktionsprofil zeigen; sonst bleiben die
+        // Daten bestehen, die Einträge sind aber ausgeblendet.
+        var productionVisibility = profile.ShowProductionModules && (sidebarCollapsed || !productionGroupCollapsed)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        foreach (var button in new[]
+                 {
+                     ProductionOrdersButton, ManufacturingControlButton,
+                     ProductionActualButton, BatchesButton, ArticlesButton
+                 })
+            button.Visibility = productionVisibility;
+        // ArticlesButton wird oben über das Branchenprofil gesteuert.
         ApplyGroup(MasterDataGroupHeader, "STAMMDATEN & PERSONAL", masterDataGroupCollapsed,
-            EmployeesButton, WorkstationsButton, AbsencesButton, ArticlesButton);
+            EmployeesButton, WorkstationsButton, AbsencesButton);
         ApplyGroup(SystemGroupHeader, "VERWALTUNG", systemGroupCollapsed,
             UserAdminButton, SettingsButton);
     }

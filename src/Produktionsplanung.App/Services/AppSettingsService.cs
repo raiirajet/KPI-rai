@@ -11,6 +11,10 @@ public sealed class AppSettings
     public string CompanyRegistrationMode { get; set; } = string.Empty;
     public DateTime? CompanyRegisteredAtUtc { get; set; }
     public string SiteName { get; set; } = string.Empty;
+
+    // Branchenprofil (Produktion / Spital / Büro). Standard ist „Produktion“,
+    // damit bestehende Installationen ohne gespeicherten Wert unverändert bleiben.
+    public string IndustryProfile { get; set; } = IndustryProfiles.DefaultId;
     public string DefaultBackupDirectory { get; set; } = AppPaths.IsPortableMode ? "Backups" : AppPaths.BackupsDirectory;
     public string DefaultExportDirectory { get; set; } = AppPaths.IsPortableMode ? "Exports" : AppPaths.ExportsDirectory;
     public bool AutoBackupOnExit { get; set; } = true;
@@ -318,6 +322,7 @@ public static class AppSettingsService
         settings.CompanyCode = settings.CompanyCode?.Trim().ToUpperInvariant() ?? string.Empty;
         settings.CompanyRegistrationMode = settings.CompanyRegistrationMode?.Trim() ?? string.Empty;
         settings.SiteName = settings.SiteName?.Trim() ?? string.Empty;
+        settings.IndustryProfile = IndustryProfiles.Resolve(settings.IndustryProfile).Id;
         settings.DefaultBackupDirectory = ToStoredStoragePath(settings.DefaultBackupDirectory, "Backups");
         settings.DefaultExportDirectory = ToStoredStoragePath(settings.DefaultExportDirectory, "Exports");
         settings.BackupRetentionCount = Math.Clamp(settings.BackupRetentionCount, 1, 100);

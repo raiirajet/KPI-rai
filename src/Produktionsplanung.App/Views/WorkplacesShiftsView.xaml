@@ -4,7 +4,7 @@
              xmlns:views="clr-namespace:Produktionsplanung.App.Views"
              Background="{StaticResource SurfaceBrush}">
     <TabControl Margin="8,8,8,0">
-        <TabItem Header="Arbeitsplätze / Schichtmodell">
+        <TabItem x:Name="WorkplacesTab" Header="Arbeitsplätze / Schichtmodell">
             <views:WorkstationsView />
         </TabItem>
         <TabItem Header="Schichtzeiten">

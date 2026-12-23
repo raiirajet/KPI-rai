@@ -1,0 +1,299 @@
+using Microsoft.EntityFrameworkCore;
+using Produktionsplanung.App.Data;
+using Produktionsplanung.App.Models;
+
+namespace Produktionsplanung.App.Services;
+
+/// <summary>
+/// Branchenprofil einer Installation. Das Profil steuert nur Begriffe,
+/// sichtbare Module und Vorlagen – es löscht oder verändert keine Daten.
+/// Bestehende Installationen bleiben mit dem Standard „Produktion“ unverändert.
+/// </summary>
+public sealed class IndustryProfile
+{
+    public required string Id { get; init; }
+    public required string DisplayName { get; init; }
+    public required string Description { get; init; }
+
+    /// <summary>Begriff für die Arbeitsplatz-Liste, z. B. „Maschinen &amp; Anlagen“.</summary>
+    public required string WorkplacesLabel { get; init; }
+
+    /// <summary>Begriff für das Bereichsfeld eines Arbeitsplatzes.</summary>
+    public required string AreaLabel { get; init; }
+
+    /// <summary>Überschrift der bisherigen Produktionsgruppe in der Navigation.</summary>
+    public required string OperationsGroupTitle { get; init; }
+
+    /// <summary>
+    /// Produktionsmodule (Aufträge, Chargen, Artikel, Auftragscockpit, Ist-Produktion/OEE)
+    /// sind nur im Produktionsprofil sichtbar.
+    /// </summary>
+    public required bool ShowProductionModules { get; init; }
+
+    /// <summary>Vorgeschlagene Arbeitsplatz-Typen für den Editor (freie Eingabe bleibt möglich).</summary>
+    public required IReadOnlyList<string> WorkstationTypes { get; init; }
+
+    public required IReadOnlyList<string> DefaultQualifications { get; init; }
+    public required IReadOnlyList<IndustryShiftTemplate> DefaultShifts { get; init; }
+    public required IReadOnlyList<IndustryWorkstationTemplate> DefaultWorkstations { get; init; }
+
+    /// <summary>Vorlagen-Arbeitsplätze erhalten Schichtregeln für alle sieben Wochentage (z. B. Spital).</summary>
+    public bool TemplateWorkstationsSevenDays { get; init; }
+
+    public string TemplateSummary =>
+        $"{DefaultQualifications.Count} Qualifikationen, {DefaultShifts.Count} Schichten und " +
+        $"{DefaultWorkstations.Count} Beispiel-{WorkplacesLabel} als Vorlage verfügbar.";
+}
+
+public sealed record IndustryShiftTemplate(string Name, TimeSpan StartTime, TimeSpan EndTime, int BreakMinutes);
+
+public sealed record IndustryWorkstationTemplate(
+    string Name, string Area, string Type, int MinimumStaff, int OptimalStaff, int MaximumStaff);
+
+public sealed record IndustryTemplateResult(
+    int QualificationsCreated,
+    int ShiftsCreated,
+    int WorkstationsCreated,
+    IReadOnlyList<string> CreatedNames)
+{
+    public int TotalCreated => QualificationsCreated + ShiftsCreated + WorkstationsCreated;
+
+    public string Summary => TotalCreated == 0
+        ? "Alle Branchen-Vorlagen sind bereits vorhanden – es wurde nichts angelegt."
+        : $"Branchen-Vorlagen übernommen: {QualificationsCreated} Qualifikation(en), " +
+          $"{ShiftsCreated} Schicht(en), {WorkstationsCreated} Arbeitsplatz/Arbeitsplätze neu angelegt" +
+          (CreatedNames.Count > 0 ? $" ({string.Join(", ", CreatedNames)})" : string.Empty) +
+          ". Bestehende Daten wurden nicht verändert.";
+}
+
+public static class IndustryProfiles
+{
+    public const string ProductionId = "produktion";
+    public const string HospitalId = "spital";
+    public const string OfficeId = "buero";
+
+    /// <summary>Standard für bestehende Installationen ohne gespeichertes Profil.</summary>
+    public const string DefaultId = ProductionId;
+
+    public static IReadOnlyList<IndustryProfile> All { get; } = new[]
+    {
+        new IndustryProfile
+        {
+            Id = ProductionId,
+            DisplayName = "Produktion",
+            Description = "Für Produktionsfirmen: Arbeitsplätze sind Maschinen, Anlagen und Linien. " +
+                          "Produktionsaufträge, Chargen, Artikel, Auftragscockpit und Ist-Produktion/OEE sind sichtbar.",
+            WorkplacesLabel = "Maschinen & Anlagen",
+            AreaLabel = "Bereich / Halle",
+            OperationsGroupTitle = "PRODUKTION",
+            ShowProductionModules = true,
+            WorkstationTypes = new[] { "Maschine", "Anlage", "Linie", "Arbeitsplatz" },
+            DefaultQualifications = new[]
+            {
+                "Anlagenführer", "Qualitätskontrolle", "Verpackung", "Instandhaltung", "Staplerfahrer"
+            },
+            DefaultShifts = new[]
+            {
+                new IndustryShiftTemplate("Frühschicht", new TimeSpan(6, 0, 0), new TimeSpan(14, 0, 0), 30),
+                new IndustryShiftTemplate("Spätschicht", new TimeSpan(14, 0, 0), new TimeSpan(22, 0, 0), 30),
+                new IndustryShiftTemplate("Nachtschicht", new TimeSpan(22, 0, 0), new TimeSpan(6, 0, 0), 30)
+            },
+            DefaultWorkstations = new[]
+            {
+                new IndustryWorkstationTemplate("Linie 1", "Produktion", "Linie", 3, 4, 5),
+                new IndustryWorkstationTemplate("Verpackung", "Verpackung", "Arbeitsplatz", 3, 5, 6),
+                new IndustryWorkstationTemplate("Qualitätskontrolle", "Qualität", "Arbeitsplatz", 1, 1, 2)
+            }
+        },
+        new IndustryProfile
+        {
+            Id = HospitalId,
+            DisplayName = "Spital / Gesundheit",
+            Description = "Für Spitäler und Gesundheitseinrichtungen: Arbeitsplätze sind Stationen, Zimmer, Betten, " +
+                          "OP-Säle, Notfall und Ambulanz. Produktionsmodule werden ausgeblendet; Planung, " +
+                          "Schichtübergabe, Abwesenheiten und Auswertungen bleiben sichtbar.",
+            WorkplacesLabel = "Stationen & Zimmer",
+            AreaLabel = "Station / Abteilung",
+            OperationsGroupTitle = "BETRIEB",
+            ShowProductionModules = false,
+            WorkstationTypes = new[] { "Station", "Zimmer", "Bett", "OP-Saal", "Notfall", "Ambulanz" },
+            DefaultQualifications = new[]
+            {
+                "Pflegefachperson", "Fachperson Gesundheit", "Arzt / Ärztin",
+                "Hebamme", "Physiotherapie", "Labor"
+            },
+            DefaultShifts = new[]
+            {
+                new IndustryShiftTemplate("Frühdienst", new TimeSpan(7, 0, 0), new TimeSpan(15, 30, 0), 30),
+                new IndustryShiftTemplate("Spätdienst", new TimeSpan(13, 30, 0), new TimeSpan(22, 0, 0), 30),
+                new IndustryShiftTemplate("Nachtdienst", new TimeSpan(21, 30, 0), new TimeSpan(7, 30, 0), 45),
+                new IndustryShiftTemplate("Tagdienst", new TimeSpan(8, 0, 0), new TimeSpan(17, 0, 0), 60)
+            },
+            DefaultWorkstations = new[]
+            {
+                new IndustryWorkstationTemplate("Station A", "Pflege", "Station", 4, 6, 8),
+                new IndustryWorkstationTemplate("Zimmer 101", "Station A", "Zimmer", 1, 1, 2),
+                new IndustryWorkstationTemplate("Notfall", "Notfall", "Notfall", 3, 5, 7),
+                new IndustryWorkstationTemplate("OP-Saal 1", "OP", "OP-Saal", 3, 4, 6)
+            },
+            TemplateWorkstationsSevenDays = true
+        },
+        new IndustryProfile
+        {
+            Id = OfficeId,
+            DisplayName = "Büro / Dienstleistung",
+            Description = "Für Büro- und Dienstleistungsbetriebe: Arbeitsplätze sind Teams, Arbeitsplätze, " +
+                          "Besprechungsräume und Homeoffice. Produktionsmodule werden ausgeblendet; Planung, " +
+                          "Arbeitszeit, Abwesenheiten und Auswertungen bleiben sichtbar.",
+            WorkplacesLabel = "Arbeitsplätze & Teams",
+            AreaLabel = "Abteilung / Standort",
+            OperationsGroupTitle = "BETRIEB",
+            ShowProductionModules = false,
+            WorkstationTypes = new[] { "Team", "Arbeitsplatz", "Besprechungsraum", "Homeoffice" },
+            DefaultQualifications = new[]
+            {
+                "Projektleitung", "Buchhaltung", "Personalwesen", "IT-Support", "Verkauf", "Empfang"
+            },
+            DefaultShifts = new[]
+            {
+                new IndustryShiftTemplate("Bürozeit", new TimeSpan(8, 0, 0), new TimeSpan(17, 0, 0), 60),
+                new IndustryShiftTemplate("Frühdienst Büro", new TimeSpan(7, 0, 0), new TimeSpan(16, 0, 0), 60),
+                new IndustryShiftTemplate("Spätdienst Büro", new TimeSpan(9, 0, 0), new TimeSpan(18, 0, 0), 60)
+            },
+            DefaultWorkstations = new[]
+            {
+                new IndustryWorkstationTemplate("Team Administration", "Büro", "Team", 2, 4, 8),
+                new IndustryWorkstationTemplate("Empfang", "Büro", "Arbeitsplatz", 1, 1, 2),
+                new IndustryWorkstationTemplate("Besprechungsraum 1", "Büro", "Besprechungsraum", 0, 1, 10),
+                new IndustryWorkstationTemplate("Homeoffice", "Remote", "Homeoffice", 0, 5, 20)
+            }
+        }
+    };
+
+    public static IndustryProfile Default => All[0];
+
+    /// <summary>
+    /// Löst eine gespeicherte Profilangabe (Id oder Anzeigename) auf.
+    /// Unbekannte oder leere Werte fallen auf „Produktion“ zurück, damit
+    /// bestehende Installationen unverändert weiterlaufen.
+    /// </summary>
+    public static IndustryProfile Resolve(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            var trimmed = value.Trim();
+            foreach (var profile in All)
+            {
+                if (string.Equals(profile.Id, trimmed, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(profile.DisplayName, trimmed, StringComparison.OrdinalIgnoreCase))
+                    return profile;
+            }
+        }
+        return Default;
+    }
+
+    /// <summary>Aktives Profil aus den gespeicherten Einstellungen.</summary>
+    public static IndustryProfile Current => Resolve(AppSettingsService.Load().IndustryProfile);
+}
+
+public static class IndustryProfileService
+{
+    /// <summary>
+    /// Legt fehlende Standard-Qualifikationen, Standard-Schichten und
+    /// Beispiel-Arbeitsplätze des Profils an. Vorhandene Datensätze
+    /// (gleicher Name, Gross-/Kleinschreibung egal) bleiben unverändert;
+    /// es wird nichts überschrieben oder gelöscht.
+    /// </summary>
+    public static IndustryTemplateResult ApplyTemplates(IndustryProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        using var db = new AppDbContext();
+        var created = new List<string>();
+
+        var existingQualifications = db.Qualifications.AsNoTracking()
+            .Select(x => x.Name)
+            .ToList()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var qualificationsCreated = 0;
+        foreach (var name in profile.DefaultQualifications)
+        {
+            if (!existingQualifications.Add(name))
+                continue;
+            db.Qualifications.Add(new Qualification { Name = name });
+            qualificationsCreated++;
+            created.Add(name);
+        }
+
+        var shiftsByName = db.Shifts
+            .ToList()
+            .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+        var shiftsCreated = 0;
+        foreach (var template in profile.DefaultShifts)
+        {
+            if (shiftsByName.ContainsKey(template.Name))
+                continue;
+            var shift = new Shift
+            {
+                Name = template.Name,
+                StartTime = template.StartTime,
+                EndTime = template.EndTime,
+                BreakMinutes = template.BreakMinutes
+            };
+            db.Shifts.Add(shift);
+            shiftsByName[template.Name] = shift;
+            shiftsCreated++;
+            created.Add(template.Name);
+        }
+
+        // Neue Schichten brauchen ihre Id für die Schichtregeln der Beispiel-Arbeitsplätze.
+        db.SaveChanges();
+
+        var existingWorkstations = db.Workstations.AsNoTracking()
+            .Select(x => x.Name)
+            .ToList()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var workstationsCreated = 0;
+        foreach (var template in profile.DefaultWorkstations)
+        {
+            if (!existingWorkstations.Add(template.Name))
+                continue;
+            var workstation = new Workstation
+            {
+                Name = template.Name,
+                Area = template.Area,
+                Type = template.Type,
+                MinimumStaff = template.MinimumStaff,
+                OptimalStaff = template.OptimalStaff,
+                MaximumStaff = template.MaximumStaff,
+                IsActive = true
+            };
+            db.Workstations.Add(workstation);
+            db.SaveChanges();
+
+            foreach (var shiftTemplate in profile.DefaultShifts)
+            {
+                if (!shiftsByName.TryGetValue(shiftTemplate.Name, out var shift))
+                    continue;
+                db.WorkstationShiftRules.Add(new WorkstationShiftRule
+                {
+                    WorkstationId = workstation.Id,
+                    ShiftId = shift.Id,
+                    Monday = true,
+                    Tuesday = true,
+                    Wednesday = true,
+                    Thursday = true,
+                    Friday = true,
+                    Saturday = profile.TemplateWorkstationsSevenDays,
+                    Sunday = profile.TemplateWorkstationsSevenDays
+                });
+            }
+            workstationsCreated++;
+            created.Add(template.Name);
+        }
+
+        db.SaveChanges();
+        return new IndustryTemplateResult(qualificationsCreated, shiftsCreated, workstationsCreated, created);
+    }
+}

@@ -16,6 +16,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string companyId = string.Empty;
     [ObservableProperty] private string companyRegistrationMode = string.Empty;
     [ObservableProperty] private string siteName = string.Empty;
+    [ObservableProperty] private IndustryProfile selectedIndustryProfile = IndustryProfiles.Default;
     [ObservableProperty] private string defaultBackupDirectory = AppPaths.BackupsDirectory;
     [ObservableProperty] private string defaultExportDirectory = AppPaths.ExportsDirectory;
     [ObservableProperty] private bool autoBackupOnExit = true;
@@ -31,6 +32,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public ObservableCollection<RecycleBinRow> RecycleBinItems { get; } = new();
     public IReadOnlyList<int> AutoLockOptions { get; } = new[] { 15, 30, 60 };
+    public IReadOnlyList<IndustryProfile> IndustryProfileOptions => IndustryProfiles.All;
     public string DatabasePath => AppPaths.DatabasePath;
     public string SettingsPath => AppPaths.SettingsPath;
 
@@ -50,6 +52,7 @@ public partial class SettingsViewModel : ObservableObject
             AppSettingsService.Save(settings);
             ApplySettings(settings);
             RefreshRecoveryCodeStatus();
+            RefreshMainWindowIndustryProfile();
             StatusMessage = "Einstellungen gespeichert.";
         }
         catch (Exception ex)
@@ -63,6 +66,42 @@ public partial class SettingsViewModel : ObservableObject
         AppSettingsService.UpdateCurrentUserPreferences(preferences => preferences.ShowContextHints = value);
         if (Application.Current.MainWindow is Produktionsplanung.App.MainWindow mainWindow)
             mainWindow.RefreshContextHelpPreference();
+    }
+
+    [RelayCommand]
+    private void ApplyIndustryTemplates()
+    {
+        var profile = SelectedIndustryProfile ?? IndustryProfiles.Default;
+        if (MessageBox.Show(
+                $"Branchen-Vorlagen für „{profile.DisplayName}“ übernehmen?\n\n" +
+                $"{profile.TemplateSummary}\n\n" +
+                "Es werden nur fehlende Einträge angelegt. Bestehende Daten werden nicht überschrieben oder gelöscht.",
+                "Branchen-Vorlagen übernehmen",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            // Profil zuerst speichern, damit Begriffe und Navigation sofort dazu passen.
+            var settings = BuildSettings();
+            AppSettingsService.Save(settings);
+            ApplySettings(settings);
+            RefreshMainWindowIndustryProfile();
+
+            var result = IndustryProfileService.ApplyTemplates(profile);
+            StatusMessage = result.Summary;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Branchen-Vorlagen konnten nicht übernommen werden: {ex.Message}";
+        }
+    }
+
+    private static void RefreshMainWindowIndustryProfile()
+    {
+        if (Application.Current.MainWindow is Produktionsplanung.App.MainWindow mainWindow)
+            mainWindow.ApplyIndustryProfile();
     }
 
     [RelayCommand]
@@ -334,6 +373,7 @@ public partial class SettingsViewModel : ObservableObject
         var settings = AppSettingsService.Load();
         settings.CompanyName = CompanyName;
         settings.SiteName = SiteName;
+        settings.IndustryProfile = (SelectedIndustryProfile ?? IndustryProfiles.Default).Id;
         settings.DefaultBackupDirectory = DefaultBackupDirectory;
         settings.DefaultExportDirectory = DefaultExportDirectory;
         settings.AutoBackupOnExit = AutoBackupOnExit;
@@ -352,6 +392,7 @@ public partial class SettingsViewModel : ObservableObject
         CompanyId = settings.CompanyId;
         CompanyRegistrationMode = settings.CompanyRegistrationMode;
         SiteName = settings.SiteName;
+        SelectedIndustryProfile = IndustryProfiles.Resolve(settings.IndustryProfile);
         DefaultBackupDirectory = settings.DefaultBackupDirectory;
         DefaultExportDirectory = settings.DefaultExportDirectory;
         AutoBackupOnExit = settings.AutoBackupOnExit;

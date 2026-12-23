@@ -16,9 +16,16 @@ public partial class WorkstationManagementViewModel : ObservableObject
     public ObservableCollection<WorkstationShiftRuleRow> ShiftRules { get; } = new();
     public IReadOnlyList<QualificationLevelOption> SkillLevels { get; } = QualificationLevelCatalog.RequirementChoices;
 
+    // Branchenprofil: Begriffe und Typ-Vorschläge folgen der aktiven Branche.
+    public IndustryProfile Profile { get; } = IndustryProfiles.Current;
+    public IReadOnlyList<string> WorkstationTypeOptions => Profile.WorkstationTypes;
+    public string WorkplacesLabel => Profile.WorkplacesLabel;
+    public string AreaLabel => Profile.AreaLabel;
+
     [ObservableProperty] private Workstation? selectedWorkstation;
     [ObservableProperty] private string name = string.Empty;
     [ObservableProperty] private string area = string.Empty;
+    [ObservableProperty] private string type = "Arbeitsplatz";
     [ObservableProperty] private int minimumStaff = 1;
     [ObservableProperty] private int optimalStaff = 1;
     [ObservableProperty] private int maximumStaff = 1;
@@ -35,6 +42,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
         if (value is null) return;
         Name = value.Name;
         Area = value.Area;
+        Type = string.IsNullOrWhiteSpace(value.Type) ? "Arbeitsplatz" : value.Type;
         MinimumStaff = value.MinimumStaff;
         OptimalStaff = value.OptimalStaff;
         MaximumStaff = value.MaximumStaff;
@@ -53,6 +61,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
         SelectedWorkstation = null;
         Name = string.Empty;
         Area = string.Empty;
+        Type = Profile.WorkstationTypes.FirstOrDefault() ?? "Arbeitsplatz";
         MinimumStaff = 1;
         OptimalStaff = 1;
         MaximumStaff = 1;
@@ -179,6 +188,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
 
             entity.Name = Name.Trim();
             entity.Area = Area.Trim();
+            entity.Type = string.IsNullOrWhiteSpace(Type) ? "Arbeitsplatz" : Type.Trim();
             entity.MinimumStaff = MinimumStaff;
             entity.OptimalStaff = OptimalStaff;
             entity.MaximumStaff = MaximumStaff;

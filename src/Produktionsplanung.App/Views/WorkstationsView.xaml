@@ -9,8 +9,8 @@
         </Grid.RowDefinitions>
 
         <StackPanel Margin="{StaticResource PageHeaderSpacing}">
-            <TextBlock Text="Arbeitsplätze / Produktionslinien" Style="{StaticResource PageTitleTextStyle}" />
-            <TextBlock Text="Maschinen, Besetzung, Qualifikationen und individuelle Schichtmodelle verwalten."
+            <TextBlock Text="{Binding WorkplacesLabel}" Style="{StaticResource PageTitleTextStyle}" />
+            <TextBlock Text="Besetzung, Qualifikationen und individuelle Schichtmodelle verwalten."
                        Style="{StaticResource PageSubtitleTextStyle}"
                        Margin="0,4,0,0" />
         </StackPanel>
@@ -31,6 +31,7 @@
                           CanUserAddRows="False">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="1.35*" />
+                        <DataGridTextColumn Header="Typ" Binding="{Binding Type}" Width="0.8*" />
                         <DataGridTextColumn Header="Bereich" Binding="{Binding Area}" Width="*" />
                         <DataGridTextColumn Header="Schichtbetrieb" Binding="{Binding ShiftModelSummary}" Width="1.25*" />
                         <DataGridTextColumn Header="Pflicht-Skill" Binding="{Binding RequiredQualification.Name, TargetNullValue=–}" Width="1.2*" />
@@ -60,10 +61,20 @@
                                 <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="Bereich / Ort" Style="{StaticResource FieldLabelTextStyle}" />
+                                <TextBlock Text="{Binding AreaLabel}" Style="{StaticResource FieldLabelTextStyle}" />
                                 <TextBox Text="{Binding Area, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
                         </Grid>
+
+                        <StackPanel Margin="0,0,0,12">
+                            <TextBlock Text="Typ" Style="{StaticResource FieldLabelTextStyle}" />
+                            <ComboBox ItemsSource="{Binding WorkstationTypeOptions}"
+                                      Text="{Binding Type, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEditable="True"
+                                      AutomationProperties.Name="Arbeitsplatz-Typ" />
+                            <TextBlock Text="Vorschläge folgen dem Branchenprofil; eigene Typen können eingetippt werden."
+                                       Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" />
+                        </StackPanel>
 
                         <Grid Margin="0,0,0,16">
                             <Grid.ColumnDefinitions>
@@ -95,7 +106,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="Schichtbetrieb dieser Maschine" Style="{StaticResource CardTitleTextStyle}" />
+                                        <TextBlock Text="Schichtbetrieb" Style="{StaticResource CardTitleTextStyle}" />
                                         <TextBlock Text="Nur freigegebene Schichten werden bei neuen Produktionsläufen verwendet. Wochentage können je Schicht unterschiedlich sein."
                                                    Style="{StaticResource SecondaryTextStyle}"
                                                    TextWrapping="Wrap"

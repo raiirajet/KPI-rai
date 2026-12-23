@@ -93,7 +93,8 @@ internal static partial class Program
             ("Corrupt backup preserves current data", CorruptBackupPreservesCurrentData),
             ("Failed settings write preserves original", SettingsWriteFailurePreservesOriginal),
             ("Updates require HTTPS and SHA256", UpdateRequiresHttpsAndHash),
-            ("Runtime license pause preserves editors and recovers", RuntimeLicensePausePreservesWindow)
+            ("Runtime license pause preserves editors and recovers", RuntimeLicensePausePreservesWindow),
+            ("Industry profiles default to Produktion and templates are idempotent", IndustryProfileCatalogAndTemplates)
         };
         var failed = 0;
         foreach (var test in tests)

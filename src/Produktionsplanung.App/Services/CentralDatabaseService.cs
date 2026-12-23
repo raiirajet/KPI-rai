@@ -36,6 +36,15 @@ public static class CentralDatabaseService
                 migrated = await MigrateLocalDatabaseAsync(central, cancellationToken);
         }
 
+        if (exists)
+        {
+            // Idempotente Schema-Ergänzung für bestehende Zentraldatenbanken:
+            // Arbeitsplatz-Typ des Branchenprofils (Maschine, Zimmer, Team, …).
+            await central.Database.ExecuteSqlRawAsync(
+                $"ALTER TABLE \"{schema}\".\"Workstations\" ADD COLUMN IF NOT EXISTS \"Type\" text NOT NULL DEFAULT 'Arbeitsplatz';",
+                cancellationToken);
+        }
+
         if (!await central.UserAccounts.AsNoTracking().AnyAsync(cancellationToken))
         {
             throw new InvalidOperationException(
