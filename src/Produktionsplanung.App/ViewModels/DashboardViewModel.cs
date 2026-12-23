@@ -797,6 +797,14 @@ public sealed class DashboardStaffingRow
 
     /// <summary>Pfad nur unterhalb der obersten Ebene als Unterzeile zeigen.</summary>
     public bool ShowPath => Level > 0 && !string.IsNullOrWhiteSpace(Path);
+
+    /// <summary>
+    /// Explizite Vererbung: an übergeordneten Ebenen geplante Personen als
+    /// Unterzeile, damit klar ist, dass sie für die oberste Ebene zählen,
+    /// nicht für den Bedarf dieses Knotens.
+    /// </summary>
+    public string InheritanceText => Node.InheritanceText;
+    public bool ShowInheritance => !string.IsNullOrWhiteSpace(InheritanceText);
 }
 
 /// <summary>

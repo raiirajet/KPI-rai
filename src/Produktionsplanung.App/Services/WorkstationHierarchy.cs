@@ -262,19 +262,32 @@ public static class WorkstationHierarchy
             .GroupBy(x => x.ParentWorkstationId!.Value)
             .ToDictionary(x => x.Key, x => x.ToList());
 
-        WorkstationStaffingNode Build(Workstation workstation, HashSet<int> visited)
+        WorkstationStaffingNode Build(
+            Workstation workstation, HashSet<int> visited,
+            Workstation root, HashSet<int> ancestorEmployees)
         {
+            var ownEmployees = plannedByWorkstation.TryGetValue(workstation.Id, out var own)
+                ? own
+                : new HashSet<int>();
+            var childAncestors = new HashSet<int>(ancestorEmployees);
+            childAncestors.UnionWith(ownEmployees);
+
             var childNodes = new List<WorkstationStaffingNode>();
             if (children.TryGetValue(workstation.Id, out var kids))
                 foreach (var kid in kids)
                     if (visited.Add(kid.Id))
-                        childNodes.Add(Build(kid, visited));
+                        childNodes.Add(Build(kid, visited, root, childAncestors));
 
-            var plannedEmployees = new HashSet<int>();
-            if (plannedByWorkstation.TryGetValue(workstation.Id, out var ownEmployees))
-                plannedEmployees.UnionWith(ownEmployees);
+            var plannedEmployees = new HashSet<int>(ownEmployees);
             foreach (var child in childNodes)
                 plannedEmployees.UnionWith(child.PlannedEmployeeIds);
+
+            // Explizite Vererbung: Personen, die an übergeordneten Ebenen
+            // (z. B. der Station) geplant sind, zählen für die oberste Ebene,
+            // aber nicht für den eigenen Bedarf dieses Knotens. Sie werden
+            // ausgewiesen statt stillschweigend mitgezählt oder versteckt.
+            var inheritedStaff = ancestorEmployees.Count(
+                employeeId => !plannedEmployees.Contains(employeeId));
 
             var minimum = Math.Max(workstation.MinimumStaff, childNodes.Sum(x => x.MinimumStaff));
             var optimal = Math.Max(workstation.OptimalStaff, childNodes.Sum(x => x.OptimalStaff));
@@ -306,6 +319,9 @@ public static class WorkstationHierarchy
                 Level = workstation.HierarchyLevel,
                 WorkstationCount = 1 + childNodes.Sum(x => x.WorkstationCount),
                 PlannedStaff = planned,
+                RootWorkstationId = root.Id,
+                RootName = root.Name,
+                InheritedPlannedStaff = inheritedStaff,
                 MinimumStaff = minimum,
                 OptimalStaff = optimal,
                 MaximumStaff = maximum,
@@ -332,11 +348,11 @@ public static class WorkstationHierarchy
         var visitedRoots = new HashSet<int>();
         foreach (var root in sorted.Where(IsRoot))
             if (visitedRoots.Add(root.Id))
-                roots.Add(Build(root, new HashSet<int> { root.Id }));
+                roots.Add(Build(root, new HashSet<int> { root.Id }, root, new HashSet<int>()));
         // Reiner Zyklus ohne Wurzel: nichts verlieren, Rest als Wurzeln zeigen.
         foreach (var rest in sorted)
             if (visitedRoots.Add(rest.Id))
-                roots.Add(Build(rest, new HashSet<int> { rest.Id }));
+                roots.Add(Build(rest, new HashSet<int> { rest.Id }, rest, new HashSet<int>()));
         return roots;
     }
 
@@ -473,6 +489,23 @@ public sealed class WorkstationStaffingNode
 
     /// <summary>Unterschiedliche eingeplante Mitarbeiter im Teilbaum.</summary>
     public int PlannedStaff { get; init; }
+
+    /// <summary>Oberste Ebene dieses Knotens (Station/Linie/Team).</summary>
+    public int RootWorkstationId { get; init; }
+    public string RootName { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Mitarbeiter, die an übergeordneten Ebenen geplant sind und nicht im
+    /// eigenen Teilbaum. Sie zählen für die oberste Ebene, nicht für den
+    /// Bedarf dieses Knotens – ausgewiesen als explizite Vererbung.
+    /// </summary>
+    public int InheritedPlannedStaff { get; init; }
+
+    /// <summary>Anzeigetext zur Vererbung, leer an der obersten Ebene.</summary>
+    public string InheritanceText => Level > 0 && InheritedPlannedStaff > 0
+        ? $"{InheritedPlannedStaff} an übergeordneten Ebenen geplant (oberste Ebene: {RootName})"
+        : string.Empty;
+
     public int MinimumStaff { get; init; }
     public int OptimalStaff { get; init; }
     public int MaximumStaff { get; init; }

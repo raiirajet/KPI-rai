@@ -91,10 +91,12 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <!-- Inhalt bleibt zentriert wie bei allen Buttons (UI-Standard); die
+             Kachel füllt trotzdem die ganze Zelle, weil das Template den
+             ContentPresenter streckt und der Button selbst die Zelle füllt. -->
         <Style x:Key="DashboardKpiButtonStyle" TargetType="Button" BasedOn="{StaticResource DashboardDayMetricButtonStyle}">
             <Setter Property="Padding" Value="18,16" />
             <Setter Property="MinHeight" Value="104" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
     </UserControl.Resources>
 
@@ -557,6 +559,8 @@
                                                     <TextBlock Text="{Binding Name}" Style="{StaticResource BodyTextStyle}" TextWrapping="Wrap" />
                                                     <TextBlock Text="{Binding Path}" Style="{StaticResource SecondaryTextStyle}" FontSize="11"
                                                                Visibility="{Binding ShowPath, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock Text="{Binding InheritanceText}" Style="{StaticResource SecondaryTextStyle}" FontSize="11"
+                                                               Visibility="{Binding ShowInheritance, Converter={StaticResource BoolToVisibility}}" />
                                                 </StackPanel>
                                             </Grid>
                                             <TextBlock Grid.Column="1" Text="{Binding Type}" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" />

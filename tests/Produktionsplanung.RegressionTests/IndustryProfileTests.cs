@@ -382,6 +382,17 @@ internal static partial class Program
             "Bed node must carry level and full path");
         Check(stationNode.HasProblemDescendant && roomNode.HasProblemDescendant,
             "Parents of problem children must flag the descendant problem");
+
+        // Vererbung bleibt explizit: Die 4 an der Station geplanten Personen
+        // zählen für die oberste Ebene, nicht für den Zimmer-Bedarf, werden
+        // am Kind aber ausgewiesen statt versteckt.
+        Check(stationNode.InheritedPlannedStaff == 0 && stationNode.InheritanceText == string.Empty,
+            "Root staffing must be independent without inherited staff");
+        Check(roomNode.InheritedPlannedStaff == 4 && roomNode.RootWorkstationId == 1 &&
+              roomNode.RootName == "Station A" && roomNode.InheritanceText.Contains("Station A"),
+            "Child workstation did not show root staffing inheritance");
+        Check(bedNode.InheritedPlannedStaff == 4,
+            "Grandchild must inherit ancestor staffing explicitly");
         Check(stationNode.OrderCount == 1 && stationNode.ProductionStatusText == "Personal fehlt",
             "Production info must aggregate to the root with worst status");
         Check(bedNode.IsProblem,

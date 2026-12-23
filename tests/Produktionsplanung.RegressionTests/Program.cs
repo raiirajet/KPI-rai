@@ -100,7 +100,8 @@ internal static partial class Program
             ("Workstation root staffing aggregation for dashboard", WorkstationRootStaffingAggregation),
             ("Dashboard traffic lights, problem filter and profile visibility", DashboardOverviewTrafficLightsAndProblemFilter),
             ("Dashboard expandable staffing tree, visibility and defaults", DashboardStaffingTreeVisibility),
-            ("Conflict center grouping, severity filter and root filter", DashboardIssueGroupingAndRootFilter)
+            ("Conflict center grouping, severity filter and root filter", DashboardIssueGroupingAndRootFilter),
+            ("Dashboard expandable metric buttons toggle panel details", DashboardMetricButtonsToggleDetails)
         };
         var failed = 0;
         foreach (var test in tests)
@@ -782,6 +783,45 @@ internal static partial class Program
                 Check(!double.IsNaN(picker.Height) && picker.Height >= 38,
                     $"DatePicker in {view.GetType().Name} is below the standard height.");
         }
+    }
+
+    private static void DashboardMetricButtonsToggleDetails()
+    {
+        Planner();
+        var view = new DashboardView();
+        var kpiStyle = (Style)view.Resources["DashboardKpiButtonStyle"];
+        var tiles = LogicalDescendants<Button>(view)
+            .Where(x => x.Style == kpiStyle)
+            .ToArray();
+
+        // Die vier Ampel-Kacheln sind als ganze Kachel anklickbar (Button
+        // mit Grid-Inhalt, füllt die Zelle), nicht nur ein kleiner Link.
+        Check(tiles.Length == 4,
+            "Dashboard metric tiles do not expose full-tile button click targets.");
+        Check(tiles.Select(x => x.Tag as string).OrderBy(x => x)
+                .SequenceEqual(new[] { "Absent", "Coverage", "Problems", "UnderstaffedRoots" }),
+            "Dashboard KPI tiles must cover coverage, problems, absence and understaffed roots.");
+        foreach (var tile in tiles)
+        {
+            Check(tile.Content is Grid && tile.MinHeight >= 104 &&
+                  tile.HorizontalAlignment == HorizontalAlignment.Stretch,
+                "Dashboard metric tile is not a full-tile button click target.");
+            Check(tile.HorizontalContentAlignment == HorizontalAlignment.Center &&
+                  tile.VerticalContentAlignment == VerticalAlignment.Center,
+                "Dashboard metric tile content is not centered.");
+        }
+
+        // Klick öffnet die Detail-Karte, zweiter Klick schliesst sie wieder.
+        var detailCard = (Border)view.FindName("DailyDetailCard");
+        Check(detailCard.Visibility == Visibility.Collapsed,
+            "Dashboard detail panel must start collapsed.");
+        var coverage = tiles.Single(x => (string)x.Tag == "Coverage");
+        coverage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(detailCard.Visibility == Visibility.Visible,
+            "Dashboard metric button did not open the detail panel.");
+        coverage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(detailCard.Visibility == Visibility.Collapsed,
+            "Dashboard metric button did not toggle the detail panel closed.");
     }
 
     private static void ColoredNavigationActiveState()

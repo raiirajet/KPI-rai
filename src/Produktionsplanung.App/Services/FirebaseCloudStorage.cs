@@ -188,12 +188,17 @@ public static class FirebaseCloudStorage
                 // gesendetes null (Parent) löscht die Zuordnung dagegen.
                 var rowExists=Schema[r.Kind]!["fields"]!.AsObject().Any(f=>!data.ContainsKey(f.Key)&&f.Value!["optional"]?.GetValue<bool>()==true)
                     && Convert.ToInt32(Sql(db,$"SELECT COUNT(*) FROM \"{type.GetTableName()}\" WHERE {where}",values.Select(k=>("@"+k.Key,k.Value)).ToArray()))>0;
+                // Fehlende optionale Felder bei bestehender Zeile: Wert für den
+                // INSERT-Teil des Upserts mitgeben (sonst NOT NULL constraint,
+                // z. B. Workstations.Type ohne DB-Default), aber aus dem
+                // UPDATE-Teil ausnehmen, damit der lokale Wert stehen bleibt.
+                var preserved=new HashSet<string>();
                 foreach(var field in Schema[r.Kind]!["fields"]!.AsObject())
                 {
                     if(!data.ContainsKey(field.Key)&&field.Value!["optional"]?.GetValue<bool>()==true)
                     {
-                        if(rowExists)continue;
                         values[field.Key]=field.Value!["default"]?.GetValue<string>();
+                        if(rowExists)preserved.Add(field.Key);
                         continue;
                     }
                     var node=data[field.Key];object? value;
@@ -204,8 +209,9 @@ public static class FirebaseCloudStorage
                     values[field.Key]=value;
                 }
                 var names=values.Keys.ToArray();var columns=string.Join(',',names.Select(n=>$"\"{n}\""));var parameters=string.Join(',',names.Select(n=>"@"+n));
-                var update=string.Join(',',names.Except(keys.Select(k=>k.Name)).Select(n=>$"\"{n}\"=excluded.\"{n}\""));
-                Sql(db,$"INSERT INTO \"{type.GetTableName()}\"({columns}) VALUES({parameters}) ON CONFLICT({string.Join(',',keys.Select(k=>$"\"{k.Name}\""))}) DO UPDATE SET {update}",values.Select(k=>("@"+k.Key,k.Value)).ToArray());
+                var updateColumns=names.Except(keys.Select(k=>k.Name)).Except(preserved).ToArray();
+                var conflict=updateColumns.Length==0?"DO NOTHING":$"DO UPDATE SET {string.Join(',',updateColumns.Select(n=>$"\"{n}\"=excluded.\"{n}\""))}";
+                Sql(db,$"INSERT INTO \"{type.GetTableName()}\"({columns}) VALUES({parameters}) ON CONFLICT({string.Join(',',keys.Select(k=>$"\"{k.Name}\""))}) {conflict}",values.Select(k=>("@"+k.Key,k.Value)).ToArray());
             }
             if(r.Kind=="UserMessage")Sql(db,"INSERT OR IGNORE INTO CloudMessageIds(LocalId,GlobalId) VALUES(@local,@global)",("@local",long.Parse(identity.LocalKey,System.Globalization.CultureInfo.InvariantCulture)),("@global",r.Id));
             Sql(db,"UPDATE CloudRowIds SET Version=@v WHERE Kind=@kind AND GlobalId=@id",("@v",r.Version),("@kind",r.Kind),("@id",r.Id));
