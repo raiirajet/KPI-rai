@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private bool messagePopupOpen;
     private DateTime lastActivityUtc = DateTime.UtcNow;
     private bool sessionLocked;
+    private bool updatingIndustryProfileCombo;
     private bool licenseCheckRunning;
     private bool licenseBlocked;
     private readonly List<Window> licenseDisabledWindows = new();
@@ -110,6 +111,7 @@ public partial class MainWindow : Window
     {
         OnlineAccessSyncService.QueueSync(preservePending: true);
 
+        MaybeShowIndustrySetup();
         var preferences = AppSettingsService.LoadCurrentUserPreferences();
         if (preferences.AppTourLastShownVersion < AppTourCatalog.CurrentVersion)
             _ = Dispatcher.BeginInvoke(new Action(() => StartGuidedTour(automatic: true)), DispatcherPriority.Background);
@@ -607,10 +609,73 @@ public partial class MainWindow : Window
     public void ApplyIndustryProfile()
     {
         var profile = IndustryProfiles.Current;
+        // Schnellwechsel in der Kopfzeile: Admin wählt, andere sehen nur das aktive Profil.
+        updatingIndustryProfileCombo = true;
+        IndustryProfileCombo.ItemsSource = IndustryProfiles.All;
+        IndustryProfileCombo.SelectedItem = profile;
+        updatingIndustryProfileCombo = false;
+        IndustryProfileCombo.Visibility = SessionService.IsAdministrator
+            ? Visibility.Visible : Visibility.Collapsed;
+        IndustryProfileLabel.Text = profile.DisplayName;
+        IndustryProfileLabel.Visibility = SessionService.IsAdministrator
+            ? Visibility.Collapsed : Visibility.Visible;
         WorkstationsButton.ToolTip = $"{profile.WorkplacesLabel} & Schichten";
         if (!sidebarCollapsed)
             WorkstationsButton.Content = $"{profile.WorkplacesLabel} / Schichten";
         ApplyGroupVisibility();
+    }
+
+
+    private void IndustryProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (updatingIndustryProfileCombo || !SessionService.IsAdministrator ||
+            IndustryProfileCombo.SelectedItem is not IndustryProfile profile ||
+            profile.Id == IndustryProfiles.Current.Id)
+            return;
+        try
+        {
+            IndustryProfileService.SwitchProfile(profile);
+            ApplyIndustryProfile();
+            if (currentNavigation is not null)
+                ShowEntry(CreateEntry(currentNavigation.Route));
+            RefreshNotifications();
+            if (MessageBox.Show(this,
+                    $"Branchenprofil „{profile.DisplayName}“ ist jetzt aktiv.\n\n" +
+                    $"Branchen-Vorlagen jetzt übernehmen? {profile.TemplateSummary}\n" +
+                    "Es werden nur fehlende Einträge angelegt. „Nein“ = später in den Einstellungen möglich.",
+                    "Branchen-Vorlagen übernehmen",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            {
+                var result = IndustryProfileService.ApplyTemplates(profile);
+                if (currentNavigation is not null)
+                    ShowEntry(CreateEntry(currentNavigation.Route));
+                MessageBox.Show(this, result.Summary, "Branchen-Vorlagen",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this,
+                $"Branchenprofil konnte nicht gewechselt werden: {ex.Message}",
+                "Branchenprofil", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ApplyIndustryProfile();
+        }
+    }
+
+    /// <summary>Einrichtungs-Assistent nur bei neuer Installation und nur für Admin.</summary>
+    private void MaybeShowIndustrySetup()
+    {
+        if (!SessionService.IsAdministrator ||
+            !IndustryProfileService.NeedsSetup(AppSettingsService.Load()))
+            return;
+        var window = new IndustrySetupWindow { Owner = this };
+        if (window.ShowDialog() == true)
+        {
+            ApplyIndustryProfile();
+            if (currentNavigation is not null)
+                ShowEntry(CreateEntry(currentNavigation.Route));
+            RefreshNotifications();
+        }
     }
 
     private void ApplyGroupVisibility()

@@ -521,4 +521,112 @@ internal static partial class Program
             "Root filter must keep only rows of the selected root");
     }
 
+    private static void IndustryProfileSwitchAndSetup()
+    {
+        // Assistent-Flag: neu (false) zeigt Assistent, Bestand (null) und fertig (true) nicht.
+        Check(IndustryProfileService.NeedsSetup(new AppSettings { IndustrySetupCompleted = false }),
+            "New installation must show the setup wizard");
+        Check(!IndustryProfileService.NeedsSetup(new AppSettings { IndustrySetupCompleted = null }),
+            "Existing installation without the flag must not see the wizard");
+        Check(!IndustryProfileService.NeedsSetup(new AppSettings { IndustrySetupCompleted = true }),
+            "Completed setup must not show the wizard again");
+
+        // Bestand anlegen, dann hin- und zurückwechseln: nichts darf sich ändern.
+        using (var db = new AppDbContext())
+        {
+            db.Workstations.Add(new Workstation
+            {
+                Name = "Linie Test", Area = "Halle", Type = "Linie",
+                MinimumStaff = 2, OptimalStaff = 3, MaximumStaff = 4, IsActive = true
+            });
+            db.SaveChanges();
+        }
+        int CountWorkstations()
+        {
+            using var db = new AppDbContext();
+            return db.Workstations.Count();
+        }
+        var before = CountWorkstations();
+
+        var previous = IndustryProfileService.SwitchProfile(
+            IndustryProfiles.Resolve(IndustryProfiles.HospitalId));
+        Check(previous.Id == IndustryProfiles.ProductionId, "Switch must report the previous profile");
+        Check(IndustryProfiles.Current.Id == IndustryProfiles.HospitalId,
+            "Switch to Spital must persist immediately");
+        Check(AppSettingsService.Load().IndustrySetupCompleted == true,
+            "Switching counts as completed setup");
+        IndustryProfileService.SwitchProfile(IndustryProfiles.Resolve(IndustryProfiles.OfficeId));
+        Check(IndustryProfiles.Current.Id == IndustryProfiles.OfficeId, "Switch to Büro must persist");
+        IndustryProfileService.SwitchProfile(IndustryProfiles.Default);
+        Check(IndustryProfiles.Current.Id == IndustryProfiles.ProductionId,
+            "Switching back to Produktion must persist");
+        Check(CountWorkstations() == before,
+            "Profile switching must not create or delete workstations");
+
+        // Assistent-Abschluss setzt Profil und Firmenname.
+        IndustryProfileService.CompleteSetup(
+            IndustryProfiles.Resolve(IndustryProfiles.HospitalId), "Spital Test");
+        var settings = AppSettingsService.Load();
+        Check(settings.IndustryProfile == IndustryProfiles.HospitalId &&
+              settings.CompanyName == "Spital Test" &&
+              settings.IndustrySetupCompleted == true,
+            "Setup completion must store profile, company name and flag");
+    }
+
+    private static void IndustryRulesWarnings()
+    {
+        var today = new DateTime(2026, 12, 23);
+        var roots = new[] { new IndustryRuleRoot(1, "Station A", 2, 4) };
+        IndustryRuleAssignment Assignment(
+            int employee, DateTime date, int startHour, int endHour,
+            string? shift = "Frühdienst", string? type = "Station") =>
+            new(employee, $"Person {employee}", date,
+                new TimeSpan(startHour, 0, 0), new TimeSpan(endHour, 0, 0),
+                shift, 1, type);
+
+        // Spital: Mindestbesetzung kritisch, kein Pikett, Ruhezeit 8 h.
+        var hospital = IndustryRules.Evaluate(IndustryProfiles.HospitalId, today, roots, new[]
+        {
+            Assignment(1, today, 7, 15),
+            Assignment(1, today, 23, 7, "Nachtdienst")
+        });
+        Check(hospital.Any(x => x.Severity == "Rot" && x.Title.Contains("Mindestbesetzung")),
+            "Hospital root below minimum must be critical");
+        Check(hospital.Any(x => x.Title.Contains("Pikett")),
+            "Missing on-call duty must warn in hospital profile");
+        Check(hospital.Any(x => x.Title.Contains("Ruhezeit")),
+            "Rest time below 11 hours must warn in hospital profile");
+
+        // Mit Pikett und genug Ruhezeit bleiben nur die Mindestbesetzung.
+        var covered = IndustryRules.Evaluate(IndustryProfiles.HospitalId, today,
+            new[] { new IndustryRuleRoot(1, "Station A", 4, 4) }, new[]
+            {
+                Assignment(1, today, 7, 15),
+                Assignment(2, today, 22, 7, "Pikett Nacht")
+            });
+        Check(covered.Count == 0, "Covered hospital day must produce no rule warnings");
+        Check(IndustryRules.IsOnCallShift("Pikett Nacht") &&
+              IndustryRules.IsOnCallShift("Bereitschaftsdienst") &&
+              !IndustryRules.IsOnCallShift("Frühdienst"),
+            "On-call shifts must be recognized by name");
+
+        // Büro: Homeoffice-Anteil > 50 % warnt, Team-Mindestbesetzung kritisch.
+        var office = IndustryRules.Evaluate(IndustryProfiles.OfficeId, today,
+            new[] { new IndustryRuleRoot(2, "Team Administration", 1, 2) }, new[]
+            {
+                Assignment(1, today, 8, 17, "Bürozeit", "Homeoffice"),
+                Assignment(2, today, 8, 17, "Bürozeit", "Homeoffice"),
+                Assignment(3, today, 8, 17, "Bürozeit", "Arbeitsplatz")
+            });
+        Check(office.Any(x => x.Title.Contains("Homeoffice")),
+            "High homeoffice share must warn in office profile");
+        Check(office.Any(x => x.Severity == "Rot" && x.Title.Contains("Mindestbesetzung")),
+            "Office team below minimum must be critical");
+
+        // Produktion: keine Branchen-Regeln.
+        Check(IndustryRules.Evaluate(IndustryProfiles.ProductionId, today, roots,
+                Array.Empty<IndustryRuleAssignment>()).Count == 0,
+            "Production profile must not get hospital/office rule warnings");
+    }
+
 }

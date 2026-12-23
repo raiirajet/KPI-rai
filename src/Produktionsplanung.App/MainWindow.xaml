@@ -297,6 +297,17 @@
                                 ToolTip="Diese Installation läuft als Testversion.">
                             <TextBlock Text="DEMO" Foreground="White" FontSize="10" FontWeight="SemiBold" />
                         </Border>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0"
+                                    ToolTip="Branchenprofil – nur Admin kann wechseln. Daten bleiben erhalten.">
+                            <TextBlock Text="Branche:" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       Foreground="{StaticResource MutedTextBrush}" FontSize="11" />
+                            <ComboBox x:Name="IndustryProfileCombo" Width="170" Height="38"
+                                      DisplayMemberPath="DisplayName"
+                                      SelectionChanged="IndustryProfileCombo_SelectionChanged"
+                                      AutomationProperties.Name="Branchenprofil wechseln" />
+                            <TextBlock x:Name="IndustryProfileLabel" VerticalAlignment="Center"
+                                       FontWeight="SemiBold" Visibility="Collapsed" />
+                        </StackPanel>
                         <Button x:Name="HelpButton"
                                 Width="38"
                                 Height="38"

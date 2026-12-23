@@ -33,6 +33,75 @@ public partial class SettingsViewModel : ObservableObject
     public ObservableCollection<RecycleBinRow> RecycleBinItems { get; } = new();
     public IReadOnlyList<int> AutoLockOptions { get; } = new[] { 15, 30, 60 };
     public IReadOnlyList<IndustryProfile> IndustryProfileOptions => IndustryProfiles.All;
+
+    // Markierung der drei Auswahl-Karten ganz oben in „Allgemein“ (V8).
+    public bool IsProductionProfile => SelectedIndustryProfile?.Id == IndustryProfiles.ProductionId;
+    public bool IsHospitalProfile => SelectedIndustryProfile?.Id == IndustryProfiles.HospitalId;
+    public bool IsOfficeProfile => SelectedIndustryProfile?.Id == IndustryProfiles.OfficeId;
+    public string ActiveProfileText =>
+        $"Aktiv: {(SelectedIndustryProfile ?? IndustryProfiles.Default).DisplayName} – Wechsel wirkt sofort, Daten bleiben erhalten.";
+
+    partial void OnSelectedIndustryProfileChanged(IndustryProfile value)
+    {
+        OnPropertyChanged(nameof(IsProductionProfile));
+        OnPropertyChanged(nameof(IsHospitalProfile));
+        OnPropertyChanged(nameof(IsOfficeProfile));
+        OnPropertyChanged(nameof(ActiveProfileText));
+    }
+
+    /// <summary>
+    /// Profil sofort wechseln und speichern (Admin, Einstellungen sind nur für
+    /// Admins erreichbar). Kein „Einstellungen speichern“ nötig; Vorlagen werden
+    /// nur angeboten, nie automatisch angelegt.
+    /// </summary>
+    [RelayCommand]
+    private void SwitchIndustryProfile(string? profileId)
+    {
+        var profile = IndustryProfiles.Resolve(profileId);
+        if (profile.Id == IndustryProfiles.Current.Id)
+        {
+            SelectedIndustryProfile = profile;
+            StatusMessage = $"Branchenprofil „{profile.DisplayName}“ ist bereits aktiv.";
+            return;
+        }
+        try
+        {
+            IndustryProfileService.SwitchProfile(profile);
+            SelectedIndustryProfile = profile;
+            RefreshMainWindowIndustryProfile();
+            StatusMessage = $"Branchenprofil „{profile.DisplayName}“ ist jetzt aktiv. " +
+                            "Nur Anzeige, Begriffe und Module wurden angepasst – alle Daten bleiben erhalten.";
+            if (MessageBox.Show(
+                    $"Branchen-Vorlagen für „{profile.DisplayName}“ jetzt übernehmen?\n\n" +
+                    $"{profile.TemplateSummary}\n\n" +
+                    "Es werden nur fehlende Einträge angelegt. „Nein“ = später über den Button unten möglich.",
+                    "Branchen-Vorlagen übernehmen",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question) == MessageBoxResult.Yes)
+            {
+                StatusMessage = IndustryProfileService.ApplyTemplates(profile).Summary;
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Branchenprofil konnte nicht gewechselt werden: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void RestartIndustrySetup()
+    {
+        var window = new IndustrySetupWindow
+        {
+            Owner = Application.Current.MainWindow
+        };
+        if (window.ShowDialog() == true)
+        {
+            LoadSettings();
+            RefreshMainWindowIndustryProfile();
+            StatusMessage = $"Einrichtung abgeschlossen. Aktiv: {IndustryProfiles.Current.DisplayName}.";
+        }
+    }
     public string DatabasePath => AppPaths.DatabasePath;
     public string SettingsPath => AppPaths.SettingsPath;
 

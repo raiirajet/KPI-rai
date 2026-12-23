@@ -399,7 +399,7 @@ public partial class DashboardViewModel : ObservableObject
         var pathLookup = WorkstationHierarchy.BuildPathLookup(allWorkstations);
         var rootLookup = WorkstationHierarchy.BuildRootLookup(allWorkstations);
         UpdateBackupStatus();
-        BuildIssues(db, today, activeEmployeeIds, absentEmployeeIds, coverage, runSlots, pathLookup, rootLookup);
+        BuildIssues(db, today, activeEmployeeIds, absentEmployeeIds, coverage, runSlots, pathLookup, rootLookup, rootAggregates);
         if (ShowProductionModules)
         {
             BuildOrders(runSlots, coverage, pathLookup);
@@ -457,7 +457,8 @@ public partial class DashboardViewModel : ObservableObject
         List<ProductionOrderCoverageRow> coverage,
         List<ProductionRunSlot> runSlots,
         IReadOnlyDictionary<int, string> pathLookup,
-        IReadOnlyDictionary<int, WorkstationRootRef> rootLookup)
+        IReadOnlyDictionary<int, WorkstationRootRef> rootLookup,
+        IReadOnlyList<WorkstationRootStaffing> rootAggregates)
     {
         Issues.Clear();
 
@@ -625,6 +626,41 @@ public partial class DashboardViewModel : ObservableObject
                 Message = $"{(handover.WorkstationId is int handoverWorkstationId ? WorkstationHierarchy.PathOrName(pathLookup, handoverWorkstationId, handover.Workstation?.Name ?? "Ohne Arbeitsplatz") : "Ohne Arbeitsplatz")} · {handover.FromShift?.Name ?? "Ohne Schicht"} → {handover.ToShift?.Name ?? "Ohne Schicht"} · {handover.HandoverDate:dd.MM.yyyy}",
                 Route = "ShiftHandover",
                 EntityId = handover.Id
+            });
+        }
+
+        // Branchen-Regeln (V8): Mindestbesetzung Station/Team, Pikett und
+        // Ruhezeit (Spital), Homeoffice-Anteil (Büro). Nur Warnungen.
+        var ruleAssignments = db.PlanningAssignments.AsNoTracking()
+            .Include(x => x.Employee)
+            .Include(x => x.Workstation)
+            .Include(x => x.Shift)
+            .Where(x => x.Date.Date >= today.AddDays(-1) && x.Date.Date <= today.AddDays(1)
+                        && activeEmployeeIds.Contains(x.EmployeeId))
+            .ToList()
+            .Select(x => new IndustryRuleAssignment(
+                x.EmployeeId,
+                $"{x.Employee.LastName}, {x.Employee.FirstName}",
+                x.Date, x.StartTime, x.EndTime, x.Shift?.Name,
+                x.WorkstationId, x.Workstation.Type))
+            .ToList();
+        var ruleRoots = rootAggregates
+            .Select(x => new IndustryRuleRoot(
+                x.RootWorkstationId, x.RootName, x.PlannedStaff, x.MinimumStaff))
+            .ToList();
+        foreach (var issue in IndustryRules.Evaluate(
+                     IndustryProfiles.Current.Id, today, ruleRoots, ruleAssignments))
+        {
+            var issueGroup = GroupFor(issue.WorkstationId);
+            Issues.Add(new DashboardIssue
+            {
+                Severity = issue.Severity,
+                GroupKey = issueGroup.Key,
+                GroupTitle = issueGroup.Title,
+                Title = issue.Title,
+                Message = issue.Message,
+                Route = "DayPlanning",
+                Date = today
             });
         }
     }

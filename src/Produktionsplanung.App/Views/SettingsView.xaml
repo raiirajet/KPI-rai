@@ -28,6 +28,103 @@
             <TabItem Header="Allgemein">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="6,14,6,16">
+                        <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="Branchenprofil – jederzeit wechseln (Admin)" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <TextBlock Text="Nur Anzeige, Begriffe und sichtbare Module ändern sich – alle Daten bleiben erhalten. Der Wechsel wirkt sofort, auch oben in der Kopfzeile. Produktionsmodule werden bei Spital und Büro nur ausgeblendet."
+                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,6" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ActiveProfileText}" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <UniformGrid Columns="3">
+                                    <Button Margin="0,0,12,0" Padding="14" MinHeight="120"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                            Command="{Binding SwitchIndustryProfileCommand}" CommandParameter="produktion"
+                                            AutomationProperties.Name="Branchenprofil Produktion">
+                                        <StackPanel>
+                                            <TextBlock Text="Produktion" FontSize="16" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center" TextAlignment="Center" />
+                                            <TextBlock Text="Maschinen, Anlagen, Linien, Aufträge und Chargen."
+                                                       TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="✓ Aktiv" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,10,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsProductionProfile}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Margin="0,0,12,0" Padding="14" MinHeight="120"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                            Command="{Binding SwitchIndustryProfileCommand}" CommandParameter="spital"
+                                            AutomationProperties.Name="Branchenprofil Spital">
+                                        <StackPanel>
+                                            <TextBlock Text="Spital / Gesundheit" FontSize="16" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center" TextAlignment="Center" />
+                                            <TextBlock Text="Stationen, Zimmer, Betten, OP, Notfall, Pikett."
+                                                       TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="✓ Aktiv" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,10,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsHospitalProfile}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Padding="14" MinHeight="120"
+                                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                            Command="{Binding SwitchIndustryProfileCommand}" CommandParameter="buero"
+                                            AutomationProperties.Name="Branchenprofil Büro">
+                                        <StackPanel>
+                                            <TextBlock Text="Büro / Dienstleistung" FontSize="16" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center" TextAlignment="Center" />
+                                            <TextBlock Text="Teams, Arbeitsplätze, Besprechungsräume, Homeoffice."
+                                                       TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="✓ Aktiv" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,10,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsOfficeProfile}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Button>
+                                </UniformGrid>
+                                <TextBlock Text="{Binding SelectedIndustryProfile.Description}"
+                                           Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,14,0,0" />
+                                <TextBlock Text="{Binding SelectedIndustryProfile.TemplateSummary}"
+                                           Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <WrapPanel HorizontalAlignment="Right" Margin="0,14,0,0">
+                                    <Button Content="Einrichtung erneut starten" Height="38" Margin="0,0,10,0"
+                                            Command="{Binding RestartIndustrySetupCommand}"
+                                            Style="{StaticResource ActionButtonStyle}" />
+                                    <Button Content="Branchen-Vorlagen übernehmen" Height="38"
+                                            Command="{Binding ApplyIndustryTemplatesCommand}"
+                                            Style="{StaticResource ActionButtonStyle}" />
+                                </WrapPanel>
+                                <TextBlock Text="Vorlagen legen nur fehlende Qualifikationen, Schichten und Beispiel-Arbeitsplätze an – ideal zum Testen von Spital/Büro, ohne Bestehendes zu verändern."
+                                           Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -72,44 +169,6 @@
                             </Border>
                         </Grid>
 
-                        <Border Style="{StaticResource SectionCardStyle}" Margin="0,14,0,0">
-                            <StackPanel>
-                                <TextBlock Text="Branchenprofil" Style="{StaticResource SectionHeaderTextStyle}" />
-                                <TextBlock Text="Das Profil passt Begriffe, sichtbare Module und Vorlagen an die Branche an. Es löscht oder verändert keine Daten; Produktionsmodule werden bei Spital und Büro nur ausgeblendet."
-                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,16" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="260" />
-                                        <ColumnDefinition Width="16" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="Branche" Style="{StaticResource FieldLabelTextStyle}" />
-                                        <ComboBox ItemsSource="{Binding IndustryProfileOptions}"
-                                                  SelectedItem="{Binding SelectedIndustryProfile, Mode=TwoWay}"
-                                                  DisplayMemberPath="DisplayName"
-                                                  AutomationProperties.Name="Branchenprofil" />
-                                        <TextBlock Text="{Binding SelectedIndustryProfile.WorkplacesLabel, StringFormat=Arbeitsplätze heissen: {0}}"
-                                                   Style="{StaticResource SecondaryTextStyle}" Margin="0,10,0,0" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding SelectedIndustryProfile.AreaLabel, StringFormat=Bereich heisst: {0}}"
-                                                   Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="{Binding SelectedIndustryProfile.Description}"
-                                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding SelectedIndustryProfile.TemplateSummary}"
-                                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
-                                        <WrapPanel HorizontalAlignment="Right" Margin="0,14,0,0">
-                                            <Button Content="Branchen-Vorlagen übernehmen"
-                                                    Command="{Binding ApplyIndustryTemplatesCommand}"
-                                                    Style="{StaticResource ActionButtonStyle}" />
-                                        </WrapPanel>
-                                        <TextBlock Text="Vorlagen legen nur fehlende Qualifikationen, Schichten und Beispiel-Arbeitsplätze an. Mit „Einstellungen speichern“ wird das Profil aktiv; die Navigation passt sich sofort an."
-                                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,10,0,0" />
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

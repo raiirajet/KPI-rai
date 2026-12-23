@@ -15,6 +15,11 @@ public sealed class AppSettings
     // Branchenprofil (Produktion / Spital / Büro). Standard ist „Produktion“,
     // damit bestehende Installationen ohne gespeicherten Wert unverändert bleiben.
     public string IndustryProfile { get; set; } = IndustryProfiles.DefaultId;
+
+    // Einrichtungs-Assistent (V8): false = neue Installation, Assistent zeigen.
+    // null = bestehende Installation aus einer Version ohne dieses Feld,
+    // gilt als eingerichtet und sieht den Assistenten nicht.
+    public bool? IndustrySetupCompleted { get; set; }
     public string DefaultBackupDirectory { get; set; } = AppPaths.IsPortableMode ? "Backups" : AppPaths.BackupsDirectory;
     public string DefaultExportDirectory { get; set; } = AppPaths.IsPortableMode ? "Exports" : AppPaths.ExportsDirectory;
     public bool AutoBackupOnExit { get; set; } = true;
@@ -273,6 +278,7 @@ public static class AppSettingsService
 
     private static AppSettings NewDefaults() => new()
     {
+        IndustrySetupCompleted = false,
         CompanyName = "SolutionCompakt",
         DefaultBackupDirectory = AppPaths.IsPortableMode ? "Backups" : AppPaths.BackupsDirectory,
         DefaultExportDirectory = AppPaths.IsPortableMode ? "Exports" : AppPaths.ExportsDirectory

@@ -132,14 +132,15 @@ public static class IndustryProfiles
             DefaultQualifications = new[]
             {
                 "Pflegefachperson", "Fachperson Gesundheit", "Arzt / Ärztin",
-                "Hebamme", "Physiotherapie", "Labor"
+                "Hebamme", "Physiotherapie", "Labor", "Pikett"
             },
             DefaultShifts = new[]
             {
                 new IndustryShiftTemplate("Frühdienst", new TimeSpan(7, 0, 0), new TimeSpan(15, 30, 0), 30),
                 new IndustryShiftTemplate("Spätdienst", new TimeSpan(13, 30, 0), new TimeSpan(22, 0, 0), 30),
                 new IndustryShiftTemplate("Nachtdienst", new TimeSpan(21, 30, 0), new TimeSpan(7, 30, 0), 45),
-                new IndustryShiftTemplate("Tagdienst", new TimeSpan(8, 0, 0), new TimeSpan(17, 0, 0), 60)
+                new IndustryShiftTemplate("Tagdienst", new TimeSpan(8, 0, 0), new TimeSpan(17, 0, 0), 60),
+                new IndustryShiftTemplate("Pikett Nacht", new TimeSpan(22, 0, 0), new TimeSpan(7, 0, 0), 0)
             },
             DefaultWorkstations = new[]
             {
@@ -214,6 +215,39 @@ public static class IndustryProfiles
 
 public static class IndustryProfileService
 {
+    /// <summary>Assistent nur bei neuer Installation (Flag false); Bestand (null) gilt als eingerichtet.</summary>
+    public static bool NeedsSetup(AppSettings settings) => settings.IndustrySetupCompleted == false;
+
+    /// <summary>
+    /// Wechselt das aktive Branchenprofil sofort und speichert es. Nur Anzeige,
+    /// Begriffe und Module ändern sich – keine Daten werden angefasst, der
+    /// Wechsel ist jederzeit verlustfrei umkehrbar. Liefert das bisherige Profil.
+    /// </summary>
+    public static IndustryProfile SwitchProfile(IndustryProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var previous = IndustryProfiles.Current;
+        AppSettingsService.Update(settings =>
+        {
+            settings.IndustryProfile = profile.Id;
+            settings.IndustrySetupCompleted = true;
+        });
+        return previous;
+    }
+
+    /// <summary>Schliesst den Einrichtungs-Assistenten ab (Profil + optional Firmenname).</summary>
+    public static void CompleteSetup(IndustryProfile profile, string? companyName)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        AppSettingsService.Update(settings =>
+        {
+            settings.IndustryProfile = profile.Id;
+            settings.IndustrySetupCompleted = true;
+            if (!string.IsNullOrWhiteSpace(companyName))
+                settings.CompanyName = companyName.Trim();
+        });
+    }
+
     /// <summary>
     /// Legt fehlende Standard-Qualifikationen, Standard-Schichten und
     /// Beispiel-Arbeitsplätze des Profils an, inklusive Beispiel-Hierarchie

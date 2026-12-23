@@ -101,7 +101,9 @@ internal static partial class Program
             ("Dashboard traffic lights, problem filter and profile visibility", DashboardOverviewTrafficLightsAndProblemFilter),
             ("Dashboard expandable staffing tree, visibility and defaults", DashboardStaffingTreeVisibility),
             ("Conflict center grouping, severity filter and root filter", DashboardIssueGroupingAndRootFilter),
-            ("Dashboard expandable metric buttons toggle panel details", DashboardMetricButtonsToggleDetails)
+            ("Dashboard expandable metric buttons toggle panel details", DashboardMetricButtonsToggleDetails),
+            ("Industry profile switch is lossless and setup flag distinguishes new installs", IndustryProfileSwitchAndSetup),
+            ("Industry rules warn on minimum staffing, on-call, rest time and homeoffice", IndustryRulesWarnings)
         };
         var failed = 0;
         var failedNames = new List<string>();
