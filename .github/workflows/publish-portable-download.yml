@@ -38,7 +38,6 @@ jobs:
           "enabled=$(-not [string]::IsNullOrWhiteSpace($env:SIGNING_CERTIFICATE))" >> $env:GITHUB_OUTPUT
 
       - name: Download portable artifact from Windows Build
-        if: steps.signing.outputs.enabled == 'True'
         uses: actions/download-artifact@v4
         with:
           name: SolutionCompakt-Portable-1.0.${{ github.event.workflow_run.run_number }}-win-x64
@@ -54,7 +53,6 @@ jobs:
           ./scripts/Verify-WindowsArtifacts.ps1 -Paths @("artifacts/portable/SolutionCompakt.exe")
 
       - name: Publish portable ZIP to downloads
-        if: steps.signing.outputs.enabled == 'True'
         shell: pwsh
         run: |
           $exe = Join-Path $PWD "artifacts/portable/SolutionCompakt.exe"
