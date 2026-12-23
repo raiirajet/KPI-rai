@@ -31,6 +31,8 @@ public partial class DashboardView : UserControl
     private void OpenOrders_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenProductionOrders();
     private void OpenControl_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenManufacturingControl();
     private void OpenActual_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenProductionActual();
+    private void OpenDayPlanning_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenDayPlanning(DateTime.Today);
+    private void OpenHandover_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenShiftHandover();
 
     private void DailyMetric_Click(object sender, RoutedEventArgs e)
     {
@@ -116,6 +118,76 @@ public partial class DashboardView : UserControl
                     "Tagesplanung korrigieren", "Planning");
                 break;
 
+            case "Coverage":
+                SetDailyDetails(
+                    "Besetzung heute",
+                    "Gedeckter Personalbedarf für heute. In der Tagesplanung kannst du Lücken direkt schliessen.",
+                    "Besetzung", $"{vm.PersonnelCoveragePercent}%",
+                    "Eingeplant", vm.PlannedEmployees.ToString(),
+                    "Unterbesetzte Bereiche", vm.UnderstaffedRoots.ToString(),
+                    "Tagesplanung öffnen", "Planning");
+                break;
+
+            case "Problems":
+                SetDailyDetails(
+                    "Handlungsbedarf",
+                    "Offene Hinweise und Probleme für heute, aufgeschlüsselt nach kritischen Punkten und Warnungen. Details stehen in der Konfliktzentrale.",
+                    "Offen", vm.OpenProblems.ToString(),
+                    "Kritisch", vm.CriticalProblems.ToString(),
+                    "Warnungen", Math.Max(0, vm.OpenProblems - vm.CriticalProblems).ToString(),
+                    "Tagesplanung prüfen", "Planning");
+                break;
+
+            case "UnderstaffedRoots":
+                SetDailyDetails(
+                    "Unterbesetzte Bereiche",
+                    "Oberste Ebenen (Station, Linie oder Team inklusive Unterebenen), die heute unter der Mindestbesetzung liegen.",
+                    "Unterbesetzt", vm.UnderstaffedRoots.ToString(),
+                    "Besetzung", $"{vm.PersonnelCoveragePercent}%",
+                    "Eingeplant", vm.PlannedEmployees.ToString(),
+                    "Tagesplanung korrigieren", "Planning");
+                break;
+
+            case "Running":
+                SetDailyDetails(
+                    "Laufende Chargen",
+                    "Aktuell in Produktion befindliche Aufträge im Verhältnis zu den heute geplanten Chargen.",
+                    "Laufend", vm.RunningOrders.ToString(),
+                    "Heute geplant", vm.OrdersToday.ToString(),
+                    "Abgeschlossen", vm.CompletedOrdersToday.ToString(),
+                    "Aufträge öffnen", "Orders");
+                break;
+
+            case "OrdersToday":
+                SetDailyDetails(
+                    "Chargen heute",
+                    "Für heute geplante Produktionsaufträge mit laufendem und bereits abgeschlossenem Anteil.",
+                    "Heute geplant", vm.OrdersToday.ToString(),
+                    "Laufend", vm.RunningOrders.ToString(),
+                    "Abgeschlossen", vm.CompletedOrdersToday.ToString(),
+                    "Aufträge öffnen", "Orders");
+                break;
+
+            case "Handovers":
+                SetDailyDetails(
+                    "Offene Schichtübergaben",
+                    "Noch nicht erledigte Übergaben; kritische Punkte stehen zusätzlich in der Konfliktzentrale.",
+                    "Offen", vm.OpenHandovers.ToString(),
+                    "Kritisch", vm.CriticalHandovers.ToString(),
+                    "Abwesend heute", vm.AbsentEmployees.ToString(),
+                    "Schichtübergabe öffnen", "Handover");
+                break;
+
+            case "CriticalHandovers":
+                SetDailyDetails(
+                    "Kritische Schichtübergaben",
+                    "Kritische, noch nicht erledigte Übergaben brauchen zuerst Aufmerksamkeit.",
+                    "Kritisch", vm.CriticalHandovers.ToString(),
+                    "Offen gesamt", vm.OpenHandovers.ToString(),
+                    "Handlungsbedarf", vm.OpenProblems.ToString(),
+                    "Schichtübergabe öffnen", "Handover");
+                break;
+
             default:
                 DailyDetailCard.Visibility = Visibility.Collapsed;
                 selectedDailyMetric = null;
@@ -170,6 +242,9 @@ public partial class DashboardView : UserControl
                 break;
             case "Orders":
                 HostWindow.OpenProductionOrders();
+                break;
+            case "Handover":
+                HostWindow.OpenShiftHandover();
                 break;
         }
     }

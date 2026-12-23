@@ -17,8 +17,28 @@ public partial class DashboardViewModel : ObservableObject
     /// <summary>Besetzung je oberster Hierarchie-Ebene (Station/Linie/Team) inkl. Unterebenen.</summary>
     public ObservableCollection<DashboardRootStaffingRow> RootStaffing { get; } = new();
 
+    /// <summary>Anzeige-Listen nach „Nur Probleme“-Filter; die vollen Listen oben bleiben für Kennzahlen erhalten.</summary>
+    public ObservableCollection<DashboardRootStaffingRow> VisibleRootStaffing { get; } = new();
+    public ObservableCollection<DashboardWorkstationRow> VisibleWorkstationStatuses { get; } = new();
+
     /// <summary>Profil-Begriff für Arbeitsplätze, z. B. „Stationen &amp; Zimmer“.</summary>
-    public string WorkplacesLabel => IndustryProfiles.Current.WorkplacesLabel;
+    [ObservableProperty] private string workplacesLabel = IndustryProfiles.Current.WorkplacesLabel;
+
+    /// <summary>Produktionsinhalte (Chargen, Aufträge, Läufe) nur im Produktionsprofil.</summary>
+    [ObservableProperty] private bool showProductionModules = true;
+    public bool ShowNonProductionOverview => !ShowProductionModules;
+
+    [ObservableProperty] private string dashboardSubtitle = string.Empty;
+    [ObservableProperty] private string conflictSubtitle = string.Empty;
+
+    /// <summary>„Nur Probleme“ in den Besetzungslisten; im Dashboard standardmässig an.</summary>
+    [ObservableProperty] private bool onlyProblems = true;
+    private bool onlyProblemsInitialized;
+
+    public bool ShowRootStaffingNoProblems =>
+        OnlyProblems && RootStaffing.Count > 0 && VisibleRootStaffing.Count == 0;
+    public bool ShowWorkstationNoProblems =>
+        OnlyProblems && WorkstationStatuses.Count > 0 && VisibleWorkstationStatuses.Count == 0;
 
     [ObservableProperty] private int activeEmployees;
     [ObservableProperty] private int availableEmployees;
@@ -30,13 +50,58 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private int understaffedOrders;
     [ObservableProperty] private int personnelCoveragePercent;
     [ObservableProperty] private int openProblems;
+    [ObservableProperty] private int criticalProblems;
+    [ObservableProperty] private int understaffedRoots;
+    [ObservableProperty] private int openHandovers;
+    [ObservableProperty] private int criticalHandovers;
+
+    // Ampel-Schweregrade der vier KPI-Kacheln („OK“/„Gelb“/„Rot“).
+    [ObservableProperty] private string coverageSeverity = DashboardOverview.Ok;
+    [ObservableProperty] private string problemsSeverity = DashboardOverview.Ok;
+    [ObservableProperty] private string absenceSeverity = DashboardOverview.Ok;
+    [ObservableProperty] private string understaffedSeverity = DashboardOverview.Ok;
+
+    /// <summary>Ruhige Unterzeile mit den übrigen Tageszahlen statt eigener Kacheln.</summary>
+    [ObservableProperty] private string summaryLine = string.Empty;
     [ObservableProperty] private string lastUpdatedText = string.Empty;
     [ObservableProperty] private string backupStatusText = string.Empty;
     [ObservableProperty] private string backupStatusSeverity = "OK";
 
     public string TodayText => DateTime.Today.ToString("dddd, dd.MM.yyyy");
 
-    public DashboardViewModel() => Load();
+    public DashboardViewModel()
+    {
+        OnlyProblems = AppSettingsService.LoadCurrentUserPreferences().DashboardOnlyProblems;
+        onlyProblemsInitialized = true;
+        Load();
+    }
+
+    partial void OnShowProductionModulesChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowNonProductionOverview));
+
+    partial void OnOnlyProblemsChanged(bool value)
+    {
+        ApplyProblemFilter();
+        if (onlyProblemsInitialized)
+            AppSettingsService.UpdateCurrentUserPreferences(
+                preferences => preferences.DashboardOnlyProblems = value);
+    }
+
+    private void ApplyProblemFilter()
+    {
+        VisibleRootStaffing.Clear();
+        foreach (var row in DashboardOverview.FilterProblems(
+                     RootStaffing, x => x.StatusText, OnlyProblems))
+            VisibleRootStaffing.Add(row);
+
+        VisibleWorkstationStatuses.Clear();
+        foreach (var row in DashboardOverview.FilterProblems(
+                     WorkstationStatuses, x => x.StatusText, OnlyProblems))
+            VisibleWorkstationStatuses.Add(row);
+
+        OnPropertyChanged(nameof(ShowRootStaffingNoProblems));
+        OnPropertyChanged(nameof(ShowWorkstationNoProblems));
+    }
 
     [RelayCommand]
     private void Refresh() => Load();
@@ -44,6 +109,16 @@ public partial class DashboardViewModel : ObservableObject
     private void Load()
     {
         var today = DateTime.Today;
+        var profile = IndustryProfiles.Current;
+        ShowProductionModules = DashboardOverview.ShowProductionContent(profile);
+        WorkplacesLabel = profile.WorkplacesLabel;
+        DashboardSubtitle = ShowProductionModules
+            ? "Heute: Personal, Aufträge, Linien und Handlungsbedarf auf einen Blick."
+            : $"Heute: Personal, {profile.WorkplacesLabel}, Übergaben und Handlungsbedarf auf einen Blick.";
+        ConflictSubtitle = ShowProductionModules
+            ? "Engpässe, Qualifikationen, Abwesenheiten und überfällige Aufträge"
+            : "Engpässe, Qualifikationen, Abwesenheiten und kritische Übergaben";
+
         using var db = new AppDbContext();
         ProductionScheduleService.EnsureMissingRunSlots(db);
 
@@ -89,21 +164,58 @@ public partial class DashboardViewModel : ObservableObject
         var coverage = ProductionOrderCoverageService.Load(today, today);
         UnderstaffedOrders = coverage.Count(x => x.CoverageStatus == "Unterbesetzt");
 
-        var requiredStaff = coverage.Sum(x => x.RequiredStaff);
-        var coveredStaff = coverage.Sum(x => Math.Min(x.PlannedStaff, x.RequiredStaff));
-        PersonnelCoveragePercent = requiredStaff <= 0
-            ? 100
-            : (int)Math.Round(coveredStaff * 100.0 / requiredStaff, MidpointRounding.AwayFromZero);
+        // Besetzung je oberster Ebene einmal aggregieren: Grundlage für die
+        // Dashboard-Karte und – ausserhalb der Produktion – für die
+        // Besetzungs-Kachel (dort gibt es keine Auftragsabdeckung).
+        var rootAggregates = LoadRootAggregates(db, today);
+        UnderstaffedRoots = rootAggregates.Count(x => x.IsUnderstaffed);
+
+        if (ShowProductionModules)
+        {
+            var requiredStaff = coverage.Sum(x => x.RequiredStaff);
+            var coveredStaff = coverage.Sum(x => Math.Min(x.PlannedStaff, x.RequiredStaff));
+            PersonnelCoveragePercent = DashboardOverview.CoveragePercent(coveredStaff, requiredStaff);
+        }
+        else
+        {
+            PersonnelCoveragePercent = DashboardOverview.RootCoveragePercent(rootAggregates);
+        }
+
+        OpenHandovers = db.ShiftHandovers.Count(x => x.Status != "Erledigt");
+        CriticalHandovers = db.ShiftHandovers.Count(
+            x => x.Status != "Erledigt" && x.Priority == "Kritisch");
 
         var pathLookup = WorkstationHierarchy.BuildPathLookup(
             db.Workstations.AsNoTracking().ToList());
         UpdateBackupStatus();
         BuildIssues(db, today, activeEmployeeIds, absentEmployeeIds, coverage, runSlots, pathLookup);
-        BuildOrders(runSlots, coverage, pathLookup);
-        BuildWorkstationStatuses(db, runSlots, coverage);
-        BuildRootStaffing(db, today);
+        if (ShowProductionModules)
+        {
+            BuildOrders(runSlots, coverage, pathLookup);
+            BuildWorkstationStatuses(db, runSlots, coverage);
+        }
+        else
+        {
+            // Produktionslisten bleiben leer und ausgeblendet; die Daten
+            // selbst werden nicht angefasst.
+            TodayOrders.Clear();
+            WorkstationStatuses.Clear();
+        }
+        BuildRootStaffing(rootAggregates);
 
         OpenProblems = Issues.Count;
+        CriticalProblems = Issues.Count(x => x.Severity == "Rot");
+        CoverageSeverity = DashboardOverview.CoverageSeverity(PersonnelCoveragePercent);
+        ProblemsSeverity = DashboardOverview.ProblemsSeverity(OpenProblems, CriticalProblems);
+        AbsenceSeverity = DashboardOverview.AbsenceSeverity(AbsentEmployees, ActiveEmployees);
+        UnderstaffedSeverity = DashboardOverview.UnderstaffedSeverity(UnderstaffedRoots);
+        SummaryLine = ShowProductionModules
+            ? $"Aktiv {ActiveEmployees} · Verfügbar {AvailableEmployees} · Eingeplant {PlannedEmployees} · " +
+              $"Laufende Chargen {RunningOrders} · Chargen heute {OrdersToday} · " +
+              $"Abgeschlossen {CompletedOrdersToday} · Unterbesetzte Aufträge {UnderstaffedOrders}"
+            : $"Aktiv {ActiveEmployees} · Verfügbar {AvailableEmployees} · Eingeplant {PlannedEmployees} · " +
+              $"Offene Übergaben {OpenHandovers} · Kritische Übergaben {CriticalHandovers}";
+        ApplyProblemFilter();
         LastUpdatedText = $"Aktualisiert: {DateTime.Now:HH:mm}";
     }
 
@@ -147,7 +259,11 @@ public partial class DashboardViewModel : ObservableObject
             });
         }
 
-        foreach (var row in coverage.Where(x => x.CoverageStatus == "Unterbesetzt"))
+        // Auftrags-Hinweise nur im Produktionsprofil; Spital/Büro sehen
+        // Personal-, Qualifikations- und Übergabe-Hinweise.
+        foreach (var row in ShowProductionModules
+                     ? coverage.Where(x => x.CoverageStatus == "Unterbesetzt")
+                     : Enumerable.Empty<ProductionOrderCoverageRow>())
         {
             Issues.Add(new DashboardIssue
             {
@@ -207,44 +323,47 @@ public partial class DashboardViewModel : ObservableObject
             }
         }
 
-        var overdueOrders = db.ProductionOrders.AsNoTracking()
-            .Include(x => x.RunSlots)
-            .Where(x => x.Status != "Abgeschlossen")
-            .AsEnumerable()
-            .Where(x => x.RunSlots.Count > 0 && x.RunSlots.Max(s => s.Date.Date) < today)
-            .OrderBy(x => x.RunSlots.Max(s => s.Date))
-            .Take(8)
-            .ToList();
-
-        foreach (var order in overdueOrders)
+        if (ShowProductionModules)
         {
-            var lastDate = order.RunSlots.Max(x => x.Date);
-            Issues.Add(new DashboardIssue
-            {
-                Severity = "Gelb",
-                Title = $"Überfälliger Auftrag · {order.OrderNumber}",
-                Message = $"Letzte geplante Produktionsschicht war am {lastDate:dd.MM.yyyy}, aktueller Status: {order.Status}.",
-                Route = "ProductionOrders",
-                EntityId = order.Id
-            });
-        }
+            var overdueOrders = db.ProductionOrders.AsNoTracking()
+                .Include(x => x.RunSlots)
+                .Where(x => x.Status != "Abgeschlossen")
+                .AsEnumerable()
+                .Where(x => x.RunSlots.Count > 0 && x.RunSlots.Max(s => s.Date.Date) < today)
+                .OrderBy(x => x.RunSlots.Max(s => s.Date))
+                .Take(8)
+                .ToList();
 
-        foreach (var order in runSlots
-                     .Select(x => x.ProductionOrder)
-                     .Where(x => x.Status == "Problem")
-                     .DistinctBy(x => x.Id)
-                     .OrderBy(x => x.OrderNumber))
-        {
-            Issues.Add(new DashboardIssue
+            foreach (var order in overdueOrders)
             {
-                Severity = "Rot",
-                Title = $"Auftragsproblem · {order.OrderNumber}",
-                Message = string.IsNullOrWhiteSpace(order.Comment)
-                    ? $"{order.Product} ist als Problem markiert."
-                    : order.Comment!,
-                Route = "ProductionOrders",
-                EntityId = order.Id
-            });
+                var lastDate = order.RunSlots.Max(x => x.Date);
+                Issues.Add(new DashboardIssue
+                {
+                    Severity = "Gelb",
+                    Title = $"Überfälliger Auftrag · {order.OrderNumber}",
+                    Message = $"Letzte geplante Produktionsschicht war am {lastDate:dd.MM.yyyy}, aktueller Status: {order.Status}.",
+                    Route = "ProductionOrders",
+                    EntityId = order.Id
+                });
+            }
+
+            foreach (var order in runSlots
+                         .Select(x => x.ProductionOrder)
+                         .Where(x => x.Status == "Problem")
+                         .DistinctBy(x => x.Id)
+                         .OrderBy(x => x.OrderNumber))
+            {
+                Issues.Add(new DashboardIssue
+                {
+                    Severity = "Rot",
+                    Title = $"Auftragsproblem · {order.OrderNumber}",
+                    Message = string.IsNullOrWhiteSpace(order.Comment)
+                        ? $"{order.Product} ist als Problem markiert."
+                        : order.Comment!,
+                    Route = "ProductionOrders",
+                    EntityId = order.Id
+                });
+            }
         }
 
         var criticalHandovers = db.ShiftHandovers.AsNoTracking()
@@ -350,9 +469,8 @@ public partial class DashboardViewModel : ObservableObject
             });
         }
     }
-    private void BuildRootStaffing(AppDbContext db, DateTime today)
+    private static List<WorkstationRootStaffing> LoadRootAggregates(AppDbContext db, DateTime today)
     {
-        RootStaffing.Clear();
         var activeWorkstations = db.Workstations.AsNoTracking()
             .Where(x => x.IsActive)
             .ToList();
@@ -362,8 +480,13 @@ public partial class DashboardViewModel : ObservableObject
             .ToList()
             .Select(x => (x.WorkstationId, x.EmployeeId));
 
-        var aggregates = WorkstationHierarchy.AggregateRootStaffing(
+        return WorkstationHierarchy.AggregateRootStaffing(
             activeWorkstations, todayAssignments);
+    }
+
+    private void BuildRootStaffing(List<WorkstationRootStaffing> aggregates)
+    {
+        RootStaffing.Clear();
         foreach (var aggregate in aggregates
                      .OrderBy(x => x.StatusText switch
                      {

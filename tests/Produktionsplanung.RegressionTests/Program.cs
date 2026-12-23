@@ -96,7 +96,8 @@ internal static partial class Program
             ("Runtime license pause preserves editors and recovers", RuntimeLicensePausePreservesWindow),
             ("Industry profiles default to Produktion and templates are idempotent", IndustryProfileCatalogAndTemplates),
             ("Workstation hierarchy paths, cycle guard and template linking", WorkstationHierarchyRules),
-            ("Workstation root staffing aggregation for dashboard", WorkstationRootStaffingAggregation)
+            ("Workstation root staffing aggregation for dashboard", WorkstationRootStaffingAggregation),
+            ("Dashboard traffic lights, problem filter and profile visibility", DashboardOverviewTrafficLightsAndProblemFilter)
         };
         var failed = 0;
         foreach (var test in tests)

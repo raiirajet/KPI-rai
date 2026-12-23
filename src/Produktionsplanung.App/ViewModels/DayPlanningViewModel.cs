@@ -15,6 +15,16 @@ public partial class DayPlanningViewModel : ObservableObject
     public ObservableCollection<ShiftOption> Shifts { get; } = new();
     public ObservableCollection<DayAssignmentRow> Assignments { get; } = new();
     public ObservableCollection<StaffingRow> Staffing { get; } = new();
+
+    /// <summary>Anzeige-Liste nach „Nur Probleme“-Filter; Staffing bleibt vollständig für Hinweise.</summary>
+    public ObservableCollection<StaffingRow> VisibleStaffing { get; } = new();
+
+    /// <summary>„Nur Probleme“ in der Besetzungsliste; in der Planung standardmässig aus.</summary>
+    [ObservableProperty] private bool onlyProblems;
+    private bool onlyProblemsInitialized;
+
+    public bool ShowStaffingNoProblems =>
+        OnlyProblems && Staffing.Count > 0 && VisibleStaffing.Count == 0;
     public ObservableCollection<PlanningAlert> Alerts { get; } = new();
 
     [ObservableProperty] private DateTime selectedDate = DateTime.Today;
@@ -28,9 +38,28 @@ public partial class DayPlanningViewModel : ObservableObject
 
     public DayPlanningViewModel()
     {
+        OnlyProblems = AppSettingsService.LoadCurrentUserPreferences().DayPlanningOnlyProblems;
+        onlyProblemsInitialized = true;
         LoadReferenceData();
         initialized = true;
         LoadDay();
+    }
+
+    partial void OnOnlyProblemsChanged(bool value)
+    {
+        ApplyProblemFilter();
+        if (onlyProblemsInitialized)
+            AppSettingsService.UpdateCurrentUserPreferences(
+                preferences => preferences.DayPlanningOnlyProblems = value);
+    }
+
+    private void ApplyProblemFilter()
+    {
+        VisibleStaffing.Clear();
+        foreach (var row in DashboardOverview.FilterProblems(
+                     Staffing, x => x.StatusText, OnlyProblems))
+            VisibleStaffing.Add(row);
+        OnPropertyChanged(nameof(ShowStaffingNoProblems));
     }
 
     public string SelectedDateText => SelectedDate.ToString("dddd, dd.MM.yyyy");
@@ -297,6 +326,7 @@ public partial class DayPlanningViewModel : ObservableObject
         }
 
         BuildStaffing(list, db, pathLookup);
+        ApplyProblemFilter();
         BuildAlerts(list, db, pathLookup);
         SelectedAssignment = selectId.HasValue ? Assignments.FirstOrDefault(x => x.Id == selectId) : null;
         if (SelectedAssignment is null)

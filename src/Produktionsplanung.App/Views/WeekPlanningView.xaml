@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="{StaticResource SurfaceBrush}">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <Style x:Key="WeekCellText" TargetType="TextBlock">
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="VerticalAlignment" Value="Top" />
@@ -122,8 +123,13 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,16,0">
                         <StackPanel>
-                            <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung je Tag: {0} und Schicht}" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
-                            <DataGrid ItemsSource="{Binding StaffingRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung je Tag: {0} und Schicht}" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <CheckBox Grid.Column="1" Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}"
+                                          VerticalAlignment="Center" ToolTip="OK-Zeilen ausblenden; knapp/überbesetzte und nicht freigegebene Schichten bleiben sichtbar" />
+                            </Grid>
+                            <DataGrid ItemsSource="{Binding VisibleStaffingRows}" AutoGenerateColumns="False" IsReadOnly="True"
                                       CanUserAddRows="False" HeadersVisibility="Column" MinHeight="240" MaxHeight="360">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Tag" Binding="{Binding DayText}" Width="90" />
@@ -137,6 +143,9 @@
                                     <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="105" />
                                 </DataGrid.Columns>
                             </DataGrid>
+                            <TextBlock Text="Keine Probleme – alles besetzt ✓" Foreground="{StaticResource SuccessBrush}"
+                                       FontWeight="SemiBold" Margin="0,10,0,0"
+                                       Visibility="{Binding ShowStaffingNoProblems, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </Border>
 

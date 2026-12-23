@@ -121,6 +121,12 @@ public sealed class UserUiPreferences
     public bool CalendarShowOperatingCalendar { get; set; } = true;
     public bool CalendarShowWeekends { get; set; } = true;
     public bool ShowContextHints { get; set; } = true;
+
+    // „Nur Probleme“-Schalter der Besetzungslisten (V4). Dashboard standardmässig
+    // an (Übersicht), Planung aus (volle Liste zum Arbeiten).
+    public bool DashboardOnlyProblems { get; set; } = true;
+    public bool DayPlanningOnlyProblems { get; set; }
+    public bool WeekPlanningOnlyProblems { get; set; }
     public int AppTourLastShownVersion { get; set; }
     public int AppTourCompletedVersion { get; set; }
 }
@@ -306,6 +312,9 @@ public static class AppSettingsService
         CalendarShowOperatingCalendar = source.CalendarShowOperatingCalendar,
         CalendarShowWeekends = source.CalendarShowWeekends,
         ShowContextHints = source.ShowContextHints,
+        DashboardOnlyProblems = source.DashboardOnlyProblems,
+        DayPlanningOnlyProblems = source.DayPlanningOnlyProblems,
+        WeekPlanningOnlyProblems = source.WeekPlanningOnlyProblems,
         AppTourLastShownVersion = source.AppTourLastShownVersion,
         AppTourCompletedVersion = source.AppTourCompletedVersion
     };

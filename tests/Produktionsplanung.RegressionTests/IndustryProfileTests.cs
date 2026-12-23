@@ -225,4 +225,100 @@ internal static partial class Program
         Check(WorkstationHierarchy.PathOrName(lookup, 999, "Fallback") == "Fallback",
             "Path lookup must fall back to the plain name for unknown ids");
     }
+    private static void DashboardOverviewTrafficLightsAndProblemFilter()
+    {
+        // Ampel Besetzung: ab 95 % grün, ab 80 % gelb, darunter rot.
+        Check(DashboardOverview.CoveragePercent(10, 10) == 100,
+            "Full coverage must be 100 percent");
+        Check(DashboardOverview.CoveragePercent(12, 10) == 100,
+            "Over-coverage must be capped at 100 percent");
+        Check(DashboardOverview.CoveragePercent(0, 0) == 100,
+            "Missing demand must count as fully covered");
+        Check(DashboardOverview.CoverageSeverity(100) == DashboardOverview.Ok,
+            "100 percent coverage must be green");
+        Check(DashboardOverview.CoverageSeverity(95) == DashboardOverview.Ok,
+            "95 percent coverage must still be green");
+        Check(DashboardOverview.CoverageSeverity(94) == DashboardOverview.Yellow,
+            "94 percent coverage must be yellow");
+        Check(DashboardOverview.CoverageSeverity(80) == DashboardOverview.Yellow,
+            "80 percent coverage must still be yellow");
+        Check(DashboardOverview.CoverageSeverity(79) == DashboardOverview.Red,
+            "79 percent coverage must be red");
+
+        // Besetzungsgrad über oberste Ebenen: Überdeckung einer Station
+        // darf eine unterbesetzte nicht schönrechnen.
+        var roots = new[]
+        {
+            new WorkstationRootStaffing
+            {
+                RootWorkstationId = 1, RootName = "Station A",
+                PlannedStaff = 8, MinimumStaff = 4, OptimalStaff = 6
+            },
+            new WorkstationRootStaffing
+            {
+                RootWorkstationId = 2, RootName = "Station B",
+                PlannedStaff = 2, MinimumStaff = 4, OptimalStaff = 6
+            }
+        };
+        Check(DashboardOverview.RootCoveragePercent(roots) == 75,
+            "Root coverage must cap each root at its minimum (4+2 of 8)");
+        Check(DashboardOverview.RootCoveragePercent(Array.Empty<WorkstationRootStaffing>()) == 100,
+            "No roots must count as fully covered");
+
+        // Ampeln Handlungsbedarf / Abwesenheit / unterbesetzte Bereiche.
+        Check(DashboardOverview.ProblemsSeverity(0, 0) == DashboardOverview.Ok,
+            "No open problems must be green");
+        Check(DashboardOverview.ProblemsSeverity(3, 0) == DashboardOverview.Yellow,
+            "Warnings only must be yellow");
+        Check(DashboardOverview.ProblemsSeverity(3, 1) == DashboardOverview.Red,
+            "A critical problem must be red");
+        Check(DashboardOverview.AbsenceSeverity(1, 20) == DashboardOverview.Ok,
+            "5 percent absence must be green");
+        Check(DashboardOverview.AbsenceSeverity(3, 20) == DashboardOverview.Yellow,
+            "15 percent absence must be yellow");
+        Check(DashboardOverview.AbsenceSeverity(5, 20) == DashboardOverview.Red,
+            "25 percent absence must be red");
+        Check(DashboardOverview.AbsenceSeverity(0, 0) == DashboardOverview.Ok,
+            "No active employees must not turn absence red");
+        Check(DashboardOverview.UnderstaffedSeverity(0) == DashboardOverview.Ok,
+            "No understaffed root must be green");
+        Check(DashboardOverview.UnderstaffedSeverity(1) == DashboardOverview.Yellow,
+            "One understaffed root must be yellow");
+        Check(DashboardOverview.UnderstaffedSeverity(2) == DashboardOverview.Red,
+            "Two understaffed roots must be red");
+
+        // „Nur Probleme“-Filter: Warnungen bleiben, ruhige Zeilen fallen weg.
+        var statuses = new[]
+        {
+            "OK", "Bereit", "Abgeschlossen", "Kein Lauf",
+            "Unterbesetzt", "Knapp besetzt", "Überbesetzt",
+            "Nicht freigegeben", "Personal fehlt", "Problem"
+        };
+        var problems = DashboardOverview.FilterProblems(statuses, x => x, onlyProblems: true);
+        Check(problems.Count == 6 && !problems.Contains("OK") && problems.Contains("Knapp besetzt"),
+            "Problem filter must keep warnings and drop calm rows");
+        Check(DashboardOverview.FilterProblems(statuses, x => x, onlyProblems: false).Count == statuses.Length,
+            "Disabled problem filter must keep every row");
+        Check(!DashboardOverview.IsStaffingProblem(null),
+            "Missing status must not count as a problem");
+
+        // Profil-Sichtbarkeit der Produktionsinhalte im Dashboard.
+        Check(DashboardOverview.ShowProductionContent(
+                IndustryProfiles.Resolve(IndustryProfiles.ProductionId)),
+            "Produktion dashboard must show production content");
+        Check(!DashboardOverview.ShowProductionContent(
+                IndustryProfiles.Resolve(IndustryProfiles.HospitalId)),
+            "Spital dashboard must hide production content");
+        Check(!DashboardOverview.ShowProductionContent(
+                IndustryProfiles.Resolve(IndustryProfiles.OfficeId)),
+            "Büro dashboard must hide production content");
+
+        // Schalter-Standards: Dashboard an, Planung aus.
+        var preferences = new UserUiPreferences();
+        Check(preferences.DashboardOnlyProblems,
+            "Dashboard problem filter must default to on");
+        Check(!preferences.DayPlanningOnlyProblems && !preferences.WeekPlanningOnlyProblems,
+            "Planning problem filters must default to off");
+    }
+
 }
