@@ -104,6 +104,7 @@ internal static partial class Program
             ("Dashboard expandable metric buttons toggle panel details", DashboardMetricButtonsToggleDetails)
         };
         var failed = 0;
+        var failedNames = new List<string>();
         foreach (var test in tests)
         {
             var path = Path.Combine(Path.GetTempPath(), "kpi-rai-test-" + Guid.NewGuid().ToString("N"));
@@ -127,7 +128,14 @@ internal static partial class Program
             catch (Exception ex)
             {
                 failed++;
+                failedNames.Add(test.Name);
                 Console.Error.WriteLine("FAIL " + test.Name + "\n" + ex);
+                // GitHub-Actions-Annotation, damit der echte Fehler auch über
+                // die Check-Run-Annotationen (API) sichtbar ist, nicht nur im Log.
+                var frame = ex.StackTrace?.Split('\n').FirstOrDefault()?.Trim() ?? string.Empty;
+                Console.WriteLine(
+                    $"::error title=FAIL {EscapeAnnotationProperty(test.Name)}::" +
+                    EscapeAnnotationData($"{ex.GetType().Name}: {ex.Message} {frame}"));
             }
             finally
             {
@@ -141,8 +149,20 @@ internal static partial class Program
             }
         }
         Console.WriteLine($"{tests.Length - failed}/{tests.Length} regression tests passed.");
+        if (failed > 0)
+            Console.WriteLine(
+                "::error title=Regression tests::" +
+                EscapeAnnotationData(
+                    $"{tests.Length - failed}/{tests.Length} regression tests passed. " +
+                    $"Failed: {string.Join("; ", failedNames)}"));
         return failed == 0 ? 0 : 1;
     }
+
+    private static string EscapeAnnotationData(string value) =>
+        value.Replace("%", "%25").Replace("\r", "%0D").Replace("\n", "%0A");
+
+    private static string EscapeAnnotationProperty(string value) =>
+        EscapeAnnotationData(value).Replace(":", "%3A").Replace(",", "%2C");
 
     private static void Check(bool condition, string message)
     {
