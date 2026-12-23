@@ -76,7 +76,7 @@ public static class WorkstationHierarchy
             .GroupBy(x => x.ParentWorkstationId!.Value)
             .ToDictionary(
                 x => x.Key,
-                x => x.OrderBy(y => y.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
+                x => x.OrderBy(y => y.SortOrder).ThenBy(y => y.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
         var childIds = children.Values.SelectMany(x => x).Select(x => x.Id).ToHashSet();
 
         var result = new List<Workstation>();
@@ -93,7 +93,8 @@ public static class WorkstationHierarchy
 
         foreach (var root in workstations
                      .Where(x => !childIds.Contains(x.Id))
-                     .OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
+                     .OrderBy(x => x.SortOrder)
+                     .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
             Append(root);
         // Falls doch ein Rest übrig bleibt (z. B. reiner Zyklus), nichts verlieren.
         foreach (var rest in workstations.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))

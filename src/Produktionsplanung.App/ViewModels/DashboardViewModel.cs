@@ -629,8 +629,15 @@ public partial class DashboardViewModel : ObservableObject
             });
         }
 
-        // Branchen-Regeln (V8): Mindestbesetzung Station/Team, Pikett und
-        // Ruhezeit (Spital), Homeoffice-Anteil (Büro). Nur Warnungen.
+        // Branchen-Regeln (V8/V10): Mindestbesetzung Station/Team, Pikett und
+        // Ruhezeit (Spital), Homeoffice-Anteil (Büro). Nur Warnungen. Die
+        // selbst definierten Stations-Vorgaben (Pikett nötig, kritisch,
+        // Ruhezeit, Betriebstage) steuern die Prüfung je Station.
+        var stationSettings = db.Workstations.AsNoTracking()
+            .Where(x => x.ParentWorkstationId == null)
+            .ToDictionary(x => x.Id);
+        var shiftNames = db.Shifts.AsNoTracking()
+            .ToDictionary(x => x.Id, x => x.Name);
         var ruleAssignments = db.PlanningAssignments.AsNoTracking()
             .Include(x => x.Employee)
             .Include(x => x.Workstation)
@@ -642,11 +649,30 @@ public partial class DashboardViewModel : ObservableObject
                 x.EmployeeId,
                 $"{x.Employee.LastName}, {x.Employee.FirstName}",
                 x.Date, x.StartTime, x.EndTime, x.Shift?.Name,
-                x.WorkstationId, x.Workstation.Type))
+                x.WorkstationId, x.Workstation.Type,
+                rootLookup.TryGetValue(x.WorkstationId, out var assignmentRoot)
+                    ? assignmentRoot.RootWorkstationId
+                    : x.WorkstationId))
             .ToList();
         var ruleRoots = rootAggregates
-            .Select(x => new IndustryRuleRoot(
-                x.RootWorkstationId, x.RootName, x.PlannedStaff, x.MinimumStaff))
+            .Select(x =>
+            {
+                stationSettings.TryGetValue(x.RootWorkstationId, out var station);
+                return new IndustryRuleRoot(
+                    x.RootWorkstationId,
+                    station is null ? x.RootName : station.DisplayLabel,
+                    x.PlannedStaff, x.MinimumStaff,
+                    RequiresOnCall: station?.RequiresOnCall ?? false,
+                    MinimumCritical: station?.MinimumStaffCritical ?? true,
+                    RestHours: station is not null && station.RestHours > 0
+                        ? station.RestHours
+                        : IndustryRules.MinimumRestHours,
+                    OperatingDaysMask: station?.OperatingDaysMask ?? StationSetup.AllDaysMask,
+                    OnCallShiftName: station?.OnCallShiftId is int onCallShiftId &&
+                                     shiftNames.TryGetValue(onCallShiftId, out var onCallName)
+                        ? onCallName
+                        : null);
+            })
             .ToList();
         foreach (var issue in IndustryRules.Evaluate(
                      IndustryProfiles.Current.Id, today, ruleRoots, ruleAssignments))

@@ -4,10 +4,21 @@ namespace Produktionsplanung.App.Services;
 public sealed record IndustryRuleAssignment(
     int EmployeeId, string EmployeeName, DateTime Date,
     TimeSpan StartTime, TimeSpan EndTime, string? ShiftName,
-    int? WorkstationId, string? WorkstationType);
+    int? WorkstationId, string? WorkstationType,
+    int? RootWorkstationId = null);
 
-/// <summary>Oberste Ebene (Station/Team) mit Besetzung für die Mindestbesetzung.</summary>
-public sealed record IndustryRuleRoot(int WorkstationId, string Name, int PlannedStaff, int MinimumStaff);
+/// <summary>
+/// Oberste Ebene (Station/Team) mit Besetzung und den selbst definierten
+/// Stations-Vorgaben (V10): Pikett nötig, Mindestbesetzung kritisch,
+/// Ruhezeit-Stunden, Betriebstage. Ohne Vorgaben gilt das bisherige Verhalten.
+/// </summary>
+public sealed record IndustryRuleRoot(
+    int WorkstationId, string Name, int PlannedStaff, int MinimumStaff,
+    bool RequiresOnCall = false,
+    bool MinimumCritical = true,
+    double RestHours = IndustryRules.MinimumRestHours,
+    int OperatingDaysMask = StationSetup.AllDaysMask,
+    string? OnCallShiftName = null);
 
 public sealed record IndustryRuleIssue(
     string Severity, string Title, string Message, int? WorkstationId);
@@ -41,11 +52,13 @@ public static class IndustryRules
         if (profile.Id == IndustryProfiles.ProductionId)
             return issues;
 
-        // Mindestbesetzung je oberster Ebene (Station/Team) = kritisch.
-        foreach (var root in roots.Where(x => x.MinimumStaff > 0 && x.PlannedStaff < x.MinimumStaff))
+        // Mindestbesetzung je oberster Ebene (Station/Team); Schweregrad und
+        // Betriebstage folgen den Stations-Vorgaben (Standard: kritisch).
+        foreach (var root in roots.Where(x => x.MinimumStaff > 0 && x.PlannedStaff < x.MinimumStaff
+                                              && StationSetup.IsOperatingDay(x.OperatingDaysMask, today.DayOfWeek)))
         {
             issues.Add(new IndustryRuleIssue(
-                "Rot",
+                root.MinimumCritical ? "Rot" : "Gelb",
                 profile.Id == IndustryProfiles.HospitalId
                     ? $"Mindestbesetzung unterschritten · {root.Name}"
                     : $"Team unter Mindestbesetzung · {root.Name}",
@@ -56,17 +69,36 @@ public static class IndustryRules
 
         if (profile.Id == IndustryProfiles.HospitalId)
         {
-            // Pikett für heute / kommende Nacht.
-            var onCallPlanned = assignments.Any(x =>
+            // Pikett für heute / kommende Nacht. Stationen mit eigener
+            // Pikett-Vorgabe werden einzeln geprüft; ohne solche Vorgaben
+            // gilt die bisherige globale Prüfung.
+            bool OnCallFor(int? rootId, string? shiftName) => assignments.Any(x =>
                 (x.Date.Date == today.Date || x.Date.Date == today.Date.AddDays(1)) &&
-                IsOnCallShift(x.ShiftName));
-            if (!onCallPlanned)
+                (rootId is null || x.RootWorkstationId == rootId || x.WorkstationId == rootId) &&
+                (IsOnCallShift(x.ShiftName) ||
+                 (!string.IsNullOrWhiteSpace(shiftName) &&
+                  string.Equals(x.ShiftName, shiftName, StringComparison.OrdinalIgnoreCase))));
+            var onCallRoots = roots.Where(x => x.RequiresOnCall).ToList();
+            if (onCallRoots.Count > 0)
+            {
+                foreach (var root in onCallRoots.Where(x => !OnCallFor(x.WorkstationId, x.OnCallShiftName)))
+                {
+                    issues.Add(new IndustryRuleIssue(
+                        "Gelb",
+                        $"Kein Pikett geplant · {root.Name}",
+                        $"{root.Name}: Für heute und die kommende Nacht ist kein Pikett-/Bereitschaftsdienst " +
+                        "eingeplant, obwohl die Station Pikett verlangt (Stations-Vorgaben).",
+                        root.WorkstationId));
+                }
+            }
+            else if (!OnCallFor(null, null))
             {
                 issues.Add(new IndustryRuleIssue(
                     "Gelb",
                     "Kein Pikett geplant",
                     "Für heute und die kommende Nacht ist kein Pikett-/Bereitschaftsdienst eingeplant. " +
-                    "Pikett-Schicht (z. B. „Pikett Nacht“ aus den Spital-Vorlagen) in der Planung besetzen.",
+                    "Pikett-Schicht (z. B. „Pikett Nacht“) in der Planung besetzen oder Pikett in den " +
+                    "Stations-Vorgaben definieren.",
                     null));
             }
 
@@ -77,20 +109,23 @@ public static class IndustryRules
                     .Select(x => (Start: x.Date.Date + x.StartTime,
                                   End: x.Date.Date + x.EndTime + (x.EndTime <= x.StartTime
                                       ? TimeSpan.FromDays(1) : TimeSpan.Zero),
-                                  x.EmployeeName))
+                                  x.EmployeeName,
+                                  RestHours: RestHoursFor(roots, x)))
                     .OrderBy(x => x.Start)
                     .ToList();
                 for (var i = 1; i < intervals.Count; i++)
                 {
                     var rest = intervals[i].Start - intervals[i - 1].End;
-                    if (rest >= TimeSpan.Zero && rest.TotalHours < MinimumRestHours)
+                    // Massgeblich ist die strengere Vorgabe der beiden Stationen.
+                    var required = Math.Max(intervals[i - 1].RestHours, intervals[i].RestHours);
+                    if (rest >= TimeSpan.Zero && rest.TotalHours < required)
                     {
                         issues.Add(new IndustryRuleIssue(
                             "Gelb",
                             $"Ruhezeit zu kurz · {intervals[i].EmployeeName}",
                             $"Nur {rest.TotalHours:0.#} h Ruhezeit zwischen dem Einsatz bis " +
                             $"{intervals[i - 1].End:dd.MM. HH:mm} und dem nächsten ab " +
-                            $"{intervals[i].Start:dd.MM. HH:mm} (Minimum {MinimumRestHours:0} h).",
+                            $"{intervals[i].Start:dd.MM. HH:mm} (Minimum {required:0.#} h laut Stations-Vorgaben).",
                             null));
                     }
                 }
@@ -118,5 +153,15 @@ public static class IndustryRules
         }
 
         return issues;
+    }
+
+    /// <summary>Ruhezeit-Vorgabe der Station eines Einsatzes; ohne Vorgabe 11 h.</summary>
+    private static double RestHoursFor(
+        IReadOnlyList<IndustryRuleRoot> roots, IndustryRuleAssignment assignment)
+    {
+        var root = roots.FirstOrDefault(x =>
+            x.WorkstationId == assignment.RootWorkstationId ||
+            x.WorkstationId == assignment.WorkstationId);
+        return root is not null && root.RestHours > 0 ? root.RestHours : MinimumRestHours;
     }
 }

@@ -125,6 +125,96 @@
       "IsActive": {
         "type": "boolean",
         "nullable": false
+      },
+      "Code": {
+        "type": "string",
+        "nullable": false,
+        "optional": true,
+        "default": ""
+      },
+      "Color": {
+        "type": "string",
+        "nullable": false,
+        "optional": true,
+        "default": ""
+      },
+      "Location": {
+        "type": "string",
+        "nullable": false,
+        "optional": true,
+        "default": ""
+      },
+      "Notes": {
+        "type": "string",
+        "nullable": true,
+        "optional": true
+      },
+      "ResponsibleEmployeeId": {
+        "type": "reference",
+        "nullable": true,
+        "reference": "Employee",
+        "optional": true
+      },
+      "DeputyEmployeeId": {
+        "type": "reference",
+        "nullable": true,
+        "reference": "Employee",
+        "optional": true
+      },
+      "RequiresOnCall": {
+        "type": "boolean",
+        "nullable": false,
+        "optional": true,
+        "default": false
+      },
+      "OnCallShiftId": {
+        "type": "reference",
+        "nullable": true,
+        "reference": "Shift",
+        "optional": true
+      },
+      "RestHours": {
+        "type": "number",
+        "nullable": false,
+        "optional": true,
+        "default": 11
+      },
+      "MinimumStaffCritical": {
+        "type": "boolean",
+        "nullable": false,
+        "optional": true,
+        "default": true
+      },
+      "RequiresHandover": {
+        "type": "boolean",
+        "nullable": false,
+        "optional": true,
+        "default": false
+      },
+      "ShowInPlanning": {
+        "type": "boolean",
+        "nullable": false,
+        "optional": true,
+        "default": true
+      },
+      "SortOrder": {
+        "type": "number",
+        "nullable": false,
+        "integer": true,
+        "optional": true,
+        "default": 0
+      },
+      "OperatingDaysMask": {
+        "type": "number",
+        "nullable": false,
+        "integer": true,
+        "optional": true,
+        "default": 127
+      },
+      "StaffingRequirementsJson": {
+        "type": "string",
+        "nullable": true,
+        "optional": true
       }
     }
   },

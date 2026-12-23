@@ -120,7 +120,7 @@
                                             Command="{Binding ApplyIndustryTemplatesCommand}"
                                             Style="{StaticResource ActionButtonStyle}" />
                                 </WrapPanel>
-                                <TextBlock Text="Vorlagen legen nur fehlende Qualifikationen, Schichten und Beispiel-Arbeitsplätze an – ideal zum Testen von Spital/Büro, ohne Bestehendes zu verändern."
+                                <TextBlock Text="Vorlagen legen nur fehlende Qualifikationen und Schichten an. Stationen erstellen Sie selbst mit eigenen Vorgaben – ohne Bestehendes zu verändern."
                                            Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,10,0,0" />
                             </StackPanel>
                         </Border>

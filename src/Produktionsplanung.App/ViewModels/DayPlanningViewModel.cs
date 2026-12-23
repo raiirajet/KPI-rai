@@ -286,8 +286,9 @@ public partial class DayPlanningViewModel : ObservableObject
         Workstations.Clear();
         // Baum-Reihenfolge (Kinder unter Eltern); Auswahl zeigt den Pfad,
         // damit gleichnamige Zimmer/Betten/Maschinen unterscheidbar sind.
+        // Stations-Vorgabe „Im Dienstplan sichtbar“ (V10) respektieren.
         var activeWorkstations = db.Workstations.AsNoTracking()
-            .Where(x => x.IsActive)
+            .Where(x => x.IsActive && x.ShowInPlanning)
             .ToList();
         foreach (var workstation in WorkstationHierarchy.SortTree(activeWorkstations))
         {

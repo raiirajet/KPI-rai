@@ -35,14 +35,25 @@ internal static partial class Program
         Check(office.WorkstationTypes.Contains("Team") && office.WorkstationTypes.Contains("Homeoffice"),
             "Office workstation types must include Team and Homeoffice");
 
-        // Vorlagen: fehlende Einträge werden angelegt, ein zweiter Lauf legt nichts mehr an.
+        // Vorlagen (V10): Standard legt nur Qualifikationen/Schichten an –
+        // Stationen erstellt der Nutzer selbst, keine Beispiel-Stationen.
         var first = IndustryProfileService.ApplyTemplates(hospital);
         Check(first.QualificationsCreated == hospital.DefaultQualifications.Count,
             "Hospital template qualifications must be created");
         Check(first.ShiftsCreated == hospital.DefaultShifts.Count,
             "Hospital template shifts must be created");
-        Check(first.WorkstationsCreated == hospital.DefaultWorkstations.Count,
-            "Hospital template workstations must be created");
+        Check(first.WorkstationsCreated == 0,
+            "Templates must not create example stations by default (V10)");
+        using (var db = new AppDbContext())
+        {
+            Check(!db.Workstations.AsNoTracking().Any(x => x.Name == "Station A"),
+                "No example station must exist after default templates");
+        }
+        // Beispiel-Arbeitsplätze nur noch auf ausdrücklichen Wunsch.
+        var withExamples = IndustryProfileService.ApplyTemplates(
+            hospital, includeExampleWorkstations: true);
+        Check(withExamples.WorkstationsCreated == hospital.DefaultWorkstations.Count,
+            "Opt-in example workstations must be created when explicitly requested");
 
         using (var db = new AppDbContext())
         {
@@ -76,7 +87,8 @@ internal static partial class Program
                 "Hospital template workstations must be enabled seven days a week");
         }
 
-        var second = IndustryProfileService.ApplyTemplates(hospital);
+        var second = IndustryProfileService.ApplyTemplates(
+            hospital, includeExampleWorkstations: true);
         Check(second.TotalCreated == 0, "Applying templates twice must not create duplicates");
         Check(second.HierarchiesLinked == 0,
             "Applying templates twice must not relink hierarchies");
@@ -124,7 +136,8 @@ internal static partial class Program
             db.SaveChanges();
         }
 
-        var first = IndustryProfileService.ApplyTemplates(hospital);
+        var first = IndustryProfileService.ApplyTemplates(
+            hospital, includeExampleWorkstations: true);
         Check(first.HierarchiesLinked == 1,
             "Existing flat room must be linked under the existing station exactly once");
         using (var db = new AppDbContext())
@@ -138,7 +151,8 @@ internal static partial class Program
                 "New template bed must hang under the existing room");
         }
 
-        var second = IndustryProfileService.ApplyTemplates(hospital);
+        var second = IndustryProfileService.ApplyTemplates(
+            hospital, includeExampleWorkstations: true);
         Check(second.TotalCreated == 0 && second.HierarchiesLinked == 0,
             "Template hierarchy linking must be idempotent");
     }
@@ -691,5 +705,134 @@ internal static partial class Program
         });
         Check(rest.Count == 1 && rest[0].Contains("Anna A"),
             "Rest below 11 h after on-call must warn exactly once");
+    }
+
+    private static void StationSetupOwnDefinitions()
+    {
+        // Struktur-Generierung: Zimmer 101..103 mit je 2 Betten, Duplikate
+        // werden übersprungen statt doppelt angelegt.
+        var options = new StationStructureOptions(
+            3, "Zimmer {n}", "Zimmer", 101, 2, "Bett {zimmer}.{n}", "Bett");
+        var preview = StationSetup.BuildStructure(
+            "Station B", options, new[] { "Zimmer 102" });
+        Check(preview.Units.Count == 2 && preview.TotalCount == 6,
+            "Structure preview must skip the existing room and count rooms plus beds");
+        Check(preview.Units[0].Name == "Zimmer 101" &&
+              preview.Units[0].Children.Select(x => x.Name)
+                  .SequenceEqual(new[] { "Bett 101.1", "Bett 101.2" }),
+            "Bed names must use the room number pattern");
+        Check(preview.SkippedDuplicates.Contains("Zimmer 102"),
+            "Skipped duplicate names must be reported");
+        Check(StationSetup.BuildStructure("Linie 2",
+                new StationStructureOptions(2, "Maschine {n}", "Maschine", 1, 0, "", ""),
+                Array.Empty<string>()).Units.Select(x => x.Name)
+                .SequenceEqual(new[] { "Maschine 1", "Maschine 2" }),
+            "Generic sub-units must work for production lines too");
+
+        // Identität: Name/Code eindeutig.
+        var existing = new[]
+        {
+            new Workstation { Id = 1, Name = "Station A", Code = "STA" }
+        };
+        Check(StationSetup.ValidateIdentity("", "", existing, null) is not null,
+            "Station name must be required");
+        Check(StationSetup.ValidateIdentity("station a", "", existing, null) is not null,
+            "Duplicate station name must be rejected case-insensitively");
+        Check(StationSetup.ValidateIdentity("Station B", "sta", existing, null) is not null,
+            "Duplicate station code must be rejected");
+        Check(StationSetup.ValidateIdentity("Station A", "STA", existing, 1) is null,
+            "Editing the same station must keep its own name and code");
+
+        // Vorgaben speichern/lesen: pro Schicht + Qualifikation, robust bei Müll.
+        var requirements = new StationRequirements(
+            new[] { new StationShiftRequirement(7, "Nachtdienst", 2, 2, 3) },
+            new[] { new StationQualificationRequirement(3, "Pflegefachperson", 2) });
+        var json = StationSetup.SerializeRequirements(requirements);
+        var parsed = StationSetup.ParseRequirements(json);
+        Check(parsed.Shifts.Single().MinimumStaff == 2 &&
+              parsed.Qualifications.Single().MinimumCount == 2,
+            "Station requirements must round-trip through JSON");
+        Check(StationSetup.ParseRequirements("{kaputt").Shifts.Count == 0,
+            "Broken requirement JSON must fall back to empty");
+        Check(StationSetup.SerializeRequirements(StationRequirements.Empty) == string.Empty,
+            "Empty requirements must serialize to empty");
+
+        // Station mit allen Vorgaben in der DB, Vorgaben kopieren, Duplikat-Name.
+        int stationId;
+        using (var db = new AppDbContext())
+        {
+            var station = new Workstation
+            {
+                Name = "Station B", Code = "STB", Type = "Station", Area = "Pflege",
+                Color = "#2563EB", Location = "Haus 1, Etage 2", Notes = "Teststation",
+                MinimumStaff = 4, OptimalStaff = 6, MaximumStaff = 8,
+                RequiresOnCall = true, RestHours = 12, MinimumStaffCritical = false,
+                RequiresHandover = true, ShowInPlanning = true,
+                OperatingDaysMask = StationSetup.WeekdaysMask,
+                StaffingRequirementsJson = json, IsActive = true
+            };
+            db.Workstations.Add(station);
+            db.SaveChanges();
+            stationId = station.Id;
+        }
+        using (var db = new AppDbContext())
+        {
+            var loaded = db.Workstations.AsNoTracking().Single(x => x.Id == stationId);
+            Check(loaded.Code == "STB" && loaded.Color == "#2563EB" &&
+                  loaded.RequiresOnCall && loaded.RestHours == 12 &&
+                  !loaded.MinimumStaffCritical && loaded.RequiresHandover &&
+                  loaded.OperatingDaysMask == StationSetup.WeekdaysMask,
+                "Station settings must persist");
+            Check(loaded.DisplayLabel == "STB · Station B",
+                "Display label must combine code and name");
+            Check(StationSetup.MinimumStaffForShift(loaded, 7) == 2 &&
+                  StationSetup.MinimumStaffForShift(loaded, 99) == 4,
+                "Per-shift minimum must override the general minimum");
+
+            var copy = new Workstation { Name = "Station C" };
+            StationSetup.CopySettings(loaded, copy);
+            Check(copy.RequiresOnCall && copy.RestHours == 12 &&
+                  copy.StaffingRequirementsJson == json && copy.Code == string.Empty,
+                "Copying settings must copy requirements but not the code");
+            Check(StationSetup.UniqueCopyName("Station B",
+                      new[] { "Station B", "Station B (Kopie)" }) == "Station B (Kopie 2)",
+                "Duplicate name must be made unique");
+        }
+
+        // Regeln nutzen Stations-Vorgaben: Pikett pro Station, Ruhezeit 12 h,
+        // Mindestbesetzung nur Warnung, Betriebstage Mo-Fr (23.12.2026 = Mi,
+        // 26.12.2026 = Sa -> keine Mindestbesetzungs-Warnung).
+        var wednesday = new DateTime(2026, 12, 23);
+        var saturday = new DateTime(2026, 12, 26);
+        var root = new IndustryRuleRoot(
+            stationId, "STB · Station B", 2, 4,
+            RequiresOnCall: true, MinimumCritical: false, RestHours: 12,
+            OperatingDaysMask: StationSetup.WeekdaysMask,
+            OnCallShiftName: "Pikett Nacht");
+        var issues = IndustryRules.Evaluate(
+            IndustryProfiles.HospitalId, wednesday, new[] { root }, new[]
+            {
+                new IndustryRuleAssignment(1, "Anna A", wednesday,
+                    new TimeSpan(7, 0, 0), new TimeSpan(15, 0, 0),
+                    "Frühdienst", stationId, "Station", stationId),
+                new IndustryRuleAssignment(1, "Anna A", wednesday.AddDays(1),
+                    new TimeSpan(2, 0, 0), new TimeSpan(10, 0, 0),
+                    "Nachtdienst", stationId, "Station", stationId)
+            });
+        Check(issues.Any(x => x.Title.Contains("Kein Pikett geplant") &&
+                              x.WorkstationId == stationId),
+            "Station on-call requirement must warn per station");
+        Check(issues.Any(x => x.Severity == "Gelb" && x.Title.Contains("Mindestbesetzung")),
+            "Non-critical minimum staffing must warn yellow, not red");
+        Check(issues.Any(x => x.Title.Contains("Ruhezeit") && x.Message.Contains("12")),
+            "Station rest-hours setting must drive the rest warning");
+        var weekend = IndustryRules.Evaluate(
+            IndustryProfiles.HospitalId, saturday, new[] { root },
+            Array.Empty<IndustryRuleAssignment>());
+        Check(!weekend.Any(x => x.Title.Contains("Mindestbesetzung")),
+            "Operating days must suppress minimum staffing warnings on closed days");
+        Check(StationSetup.OperatingDaysText(StationSetup.WeekdaysMask) == "Mo–Fr" &&
+              StationSetup.OperatingDaysText(StationSetup.AllDaysMask) == "7 Tage",
+            "Operating days text must summarize masks");
     }
 }

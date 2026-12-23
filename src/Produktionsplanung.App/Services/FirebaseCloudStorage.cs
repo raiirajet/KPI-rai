@@ -197,12 +197,12 @@ public static class FirebaseCloudStorage
                 {
                     if(!data.ContainsKey(field.Key)&&field.Value!["optional"]?.GetValue<bool>()==true)
                     {
-                        values[field.Key]=field.Value!["default"]?.GetValue<string>();
+                        values[field.Key]=SchemaDefaultValue(field.Value!);
                         if(rowExists)preserved.Add(field.Key);
                         continue;
                     }
                     var node=data[field.Key];object? value;
-                    if(node is null)value=field.Value!["default"]?.GetValue<string>();
+                    if(node is null)value=SchemaDefaultValue(field.Value!);
                     else if(field.Value!["reference"] is {} target)value=r.Kind=="Workstation"&&field.Key=="ParentWorkstationId"&&node.GetValue<string>()==r.Id?null:long.Parse(EnsureLocal(db,target.GetValue<string>(),node.GetValue<string>(),new()).LocalKey,System.Globalization.CultureInfo.InvariantCulture);
                     else value=field.Value!["type"]!.GetValue<string>() switch { "number"=>double.Parse(node.ToJsonString(),System.Globalization.CultureInfo.InvariantCulture),"boolean"=>node.GetValue<bool>()?1L:0L,"date"=>DateTime.Parse(node.GetValue<string>(),System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.RoundtripKind),"time"=>TimeSpan.Parse(node.GetValue<string>(),System.Globalization.CultureInfo.InvariantCulture),_=>node.GetValue<string>() };
                     if(r.Kind=="Workstation"&&field.Key=="Type"&&string.IsNullOrWhiteSpace(value as string))value="Arbeitsplatz";
@@ -232,6 +232,19 @@ public static class FirebaseCloudStorage
         var clear=new HashSet<int>(WorkstationHierarchy.FindCycleBreakIds(parentById));
         if(clearDanglingParents)foreach(var pair in parentById)if(pair.Value is int parent&&!parentById.ContainsKey(parent))clear.Add(pair.Key);
         foreach(var id in clear)Sql(db,"UPDATE Workstations SET ParentWorkstationId=NULL WHERE Id=@id",("@id",id));
+    }
+    // Schema-Default eines optionalen Feldes in DB-Form (V10: auch
+    // Bool/Zahl-Defaults der Stations-Vorgaben, nicht nur Text).
+    private static object? SchemaDefaultValue(JsonNode field)
+    {
+        var node=field["default"];
+        if(node is null)return null;
+        return field["type"]?.GetValue<string>() switch
+        {
+            "boolean"=>node.GetValue<bool>()?1L:0L,
+            "number"=>double.Parse(node.ToJsonString(),System.Globalization.CultureInfo.InvariantCulture),
+            _=>node.GetValue<string>()
+        };
     }
     internal static string Metadata(AppDbContext db,string name) => Convert.ToString(Sql(db,"SELECT Value FROM CloudMetadata WHERE Name=@name",("@name",name)))??"";
     internal static void Metadata(AppDbContext db,string name,string value)=>Sql(db,"INSERT INTO CloudMetadata(Name,Value) VALUES(@name,@value) ON CONFLICT(Name) DO UPDATE SET Value=excluded.Value",("@name",name),("@value",value));

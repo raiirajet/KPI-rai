@@ -41,8 +41,8 @@ public sealed class IndustryProfile
     public bool TemplateWorkstationsSevenDays { get; init; }
 
     public string TemplateSummary =>
-        $"{DefaultQualifications.Count} Qualifikationen, {DefaultShifts.Count} Schichten und " +
-        $"{DefaultWorkstations.Count} Beispiel-{WorkplacesLabel} als Vorlage verfügbar.";
+        $"{DefaultQualifications.Count} Qualifikationen und {DefaultShifts.Count} Schichten als Vorlage verfügbar. " +
+        $"{WorkplacesLabel} erstellen Sie selbst mit eigenen Vorgaben (keine festen Beispiel-Stationen).";
 }
 
 public sealed record IndustryShiftTemplate(string Name, TimeSpan StartTime, TimeSpan EndTime, int BreakMinutes);
@@ -249,14 +249,14 @@ public static class IndustryProfileService
     }
 
     /// <summary>
-    /// Legt fehlende Standard-Qualifikationen, Standard-Schichten und
-    /// Beispiel-Arbeitsplätze des Profils an, inklusive Beispiel-Hierarchie
-    /// (z. B. Station → Zimmer → Bett). Vorhandene Datensätze (gleicher Name,
-    /// Gross-/Kleinschreibung egal) bleiben unverändert; nur ein noch leerer
-    /// Eltern-Arbeitsplatz wird aus der Vorlage eingeordnet. Es wird nichts
-    /// überschrieben oder gelöscht.
+    /// Legt fehlende Standard-Qualifikationen und Standard-Schichten des
+    /// Profils an. Stationen/Arbeitsplätze werden seit V10 vom Nutzer selbst
+    /// mit eigenen Vorgaben erstellt; Beispiel-Arbeitsplätze gibt es nur noch
+    /// auf ausdrücklichen Wunsch (<paramref name="includeExampleWorkstations"/>).
+    /// Vorhandene Datensätze bleiben unverändert, nichts wird gelöscht.
     /// </summary>
-    public static IndustryTemplateResult ApplyTemplates(IndustryProfile profile)
+    public static IndustryTemplateResult ApplyTemplates(
+        IndustryProfile profile, bool includeExampleWorkstations = false)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -310,7 +310,9 @@ public static class IndustryProfileService
             .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
         var workstationsCreated = 0;
         var hierarchiesLinked = 0;
-        foreach (var template in profile.DefaultWorkstations)
+        foreach (var template in includeExampleWorkstations
+                     ? profile.DefaultWorkstations
+                     : Array.Empty<IndustryWorkstationTemplate>())
         {
             Workstation? parent = null;
             if (template.ParentName is not null)

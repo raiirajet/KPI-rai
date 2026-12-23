@@ -70,7 +70,7 @@
             <TextBox x:Name="CompanyNameBox" Height="38" Margin="0,0,0,12"
                      AutomationProperties.Name="Firmenname" />
             <CheckBox x:Name="TemplatesCheck" IsChecked="True"
-                      Content="Branchen-Vorlagen übernehmen (nur fehlende Qualifikationen, Schichten und Beispiel-Arbeitsplätze anlegen)" />
+                      Content="Branchen-Vorlagen übernehmen (nur fehlende Qualifikationen und Schichten; Stationen erstellen Sie selbst)" />
         </StackPanel>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">

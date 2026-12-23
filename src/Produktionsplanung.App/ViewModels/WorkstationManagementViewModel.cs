@@ -15,6 +15,11 @@ public partial class WorkstationManagementViewModel : ObservableObject
     public ObservableCollection<WorkstationParentOption> ParentOptions { get; } = new();
     public ObservableCollection<WorkstationQualificationOption> Qualifications { get; } = new();
     public ObservableCollection<WorkstationShiftRuleRow> ShiftRules { get; } = new();
+    public ObservableCollection<WorkstationEmployeeOption> Employees { get; } = new();
+    public ObservableCollection<WorkstationShiftOption> ShiftOptions { get; } = new();
+    public ObservableCollection<StationQualificationRequirementRow> QualificationRequirements { get; } = new();
+    public ObservableCollection<WorkstationParentOption> CopySourceOptions { get; } = new();
+    public IReadOnlyList<string> ColorPalette => StationSetup.ColorPalette;
     public IReadOnlyList<QualificationLevelOption> SkillLevels { get; } = QualificationLevelCatalog.RequirementChoices;
 
     // Branchenprofil: Begriffe und Typ-Vorschläge folgen der aktiven Branche.
@@ -22,6 +27,13 @@ public partial class WorkstationManagementViewModel : ObservableObject
     public IReadOnlyList<string> WorkstationTypeOptions => Profile.WorkstationTypes;
     public string WorkplacesLabel => Profile.WorkplacesLabel;
     public string AreaLabel => Profile.AreaLabel;
+
+    /// <summary>Oberste Ebene je Profil: Station / Linie / Team (V10).</summary>
+    public string RootLabel => StationSetup.RootLabel(Profile.Id);
+    public string CreateStationLabel => $"{RootLabel} erstellen";
+    public string EditorTitle => SelectedWorkstation is null
+        ? $"{RootLabel} erstellen – eigene Vorgaben definieren"
+        : $"{RootLabel} / Arbeitsplatz bearbeiten";
 
     [ObservableProperty] private Workstation? selectedWorkstation;
     [ObservableProperty] private string name = string.Empty;
@@ -37,10 +49,46 @@ public partial class WorkstationManagementViewModel : ObservableObject
     [ObservableProperty] private string statusMessage = string.Empty;
     [ObservableProperty] private string shiftModelText = "Nicht konfiguriert";
 
+    // V10: selbst definierte Stations-Vorgaben.
+    [ObservableProperty] private string code = string.Empty;
+    [ObservableProperty] private string color = string.Empty;
+    [ObservableProperty] private string location = string.Empty;
+    [ObservableProperty] private string notes = string.Empty;
+    [ObservableProperty] private WorkstationEmployeeOption? selectedResponsible;
+    [ObservableProperty] private WorkstationEmployeeOption? selectedDeputy;
+    [ObservableProperty] private bool requiresOnCall;
+    [ObservableProperty] private WorkstationShiftOption? selectedOnCallShift;
+    [ObservableProperty] private double restHours = IndustryRules.MinimumRestHours;
+    [ObservableProperty] private bool minimumStaffCritical = true;
+    [ObservableProperty] private bool requiresHandover;
+    [ObservableProperty] private bool showInPlanning = true;
+    [ObservableProperty] private int sortOrder;
+    [ObservableProperty] private bool operatingMonday = true;
+    [ObservableProperty] private bool operatingTuesday = true;
+    [ObservableProperty] private bool operatingWednesday = true;
+    [ObservableProperty] private bool operatingThursday = true;
+    [ObservableProperty] private bool operatingFriday = true;
+    [ObservableProperty] private bool operatingSaturday = true;
+    [ObservableProperty] private bool operatingSunday = true;
+    [ObservableProperty] private string newQualificationName = string.Empty;
+    [ObservableProperty] private WorkstationParentOption? selectedCopySource;
+
+    // Struktur-Generierung (Zimmer/Betten bzw. Untereinheiten).
+    [ObservableProperty] private int structureUnitCount;
+    [ObservableProperty] private string structureUnitPattern = string.Empty;
+    [ObservableProperty] private string structureUnitType = string.Empty;
+    [ObservableProperty] private int structureUnitStartNumber = 1;
+    [ObservableProperty] private int structureSubUnitCount;
+    [ObservableProperty] private string structureSubUnitPattern = string.Empty;
+    [ObservableProperty] private string structureSubUnitType = string.Empty;
+    [ObservableProperty] private string structurePreviewText = string.Empty;
+
+
     public WorkstationManagementViewModel() => Load();
 
     partial void OnSelectedWorkstationChanged(Workstation? value)
     {
+        OnPropertyChanged(nameof(EditorTitle));
         if (value is null) return;
         Name = value.Name;
         Area = value.Area;
@@ -53,8 +101,27 @@ public partial class WorkstationManagementViewModel : ObservableObject
         SelectedRequiredQualificationLevel = SkillLevels.FirstOrDefault(x => x.Level == Math.Clamp(value.RequiredQualificationLevel, 1, QualificationLevelCatalog.MaxLevel))
                                              ?? SkillLevels.First(x => x.Level == QualificationLevelCatalog.Qualified);
         IsActive = value.IsActive;
+        Code = value.Code;
+        Color = value.Color;
+        Location = value.Location;
+        Notes = value.Notes ?? string.Empty;
+        SelectedResponsible = Employees.FirstOrDefault(x => x.Id == value.ResponsibleEmployeeId)
+                              ?? Employees.FirstOrDefault(x => x.Id is null);
+        SelectedDeputy = Employees.FirstOrDefault(x => x.Id == value.DeputyEmployeeId)
+                         ?? Employees.FirstOrDefault(x => x.Id is null);
+        RequiresOnCall = value.RequiresOnCall;
+        SelectedOnCallShift = ShiftOptions.FirstOrDefault(x => x.Id == value.OnCallShiftId)
+                              ?? ShiftOptions.FirstOrDefault(x => x.Id is null);
+        RestHours = value.RestHours > 0 ? value.RestHours : IndustryRules.MinimumRestHours;
+        MinimumStaffCritical = value.MinimumStaffCritical;
+        RequiresHandover = value.RequiresHandover;
+        ShowInPlanning = value.ShowInPlanning;
+        SortOrder = value.SortOrder;
+        SetOperatingDays(value.OperatingDaysMask);
+        ApplyRequirementsToRows(StationSetup.ParseRequirements(value.StaffingRequirementsJson));
+        ResetStructureInputs();
         RebuildParentOptions(value.Id, value.ParentWorkstationId);
-        LoadShiftRules(value.Id);
+        LoadShiftRules(value.Id, StationSetup.ParseRequirements(value.StaffingRequirementsJson));
         StatusMessage = string.Empty;
     }
 
@@ -71,11 +138,428 @@ public partial class WorkstationManagementViewModel : ObservableObject
         SelectedRequiredQualification = Qualifications.FirstOrDefault(x => x.Id is null);
         SelectedRequiredQualificationLevel = SkillLevels.First(x => x.Level == QualificationLevelCatalog.Qualified);
         IsActive = true;
+        ResetStationSettings();
         RebuildParentOptions(null, null);
         LoadShiftRules(null);
         ApplyShiftPreset("1");
         StatusMessage = string.Empty;
     }
+
+    /// <summary>
+    /// V10: Neue Station/Linie/Team selbst erstellen – leerer Editor mit
+    /// allen Vorgaben, Struktur-Generierung und Schichtmodell. Keine
+    /// festen Beispiel-Daten; nur Muster-Vorschläge für Namen/Typen.
+    /// </summary>
+    [RelayCommand]
+    private void CreateStation()
+    {
+        NewWorkstation();
+        Type = RootLabel;
+        MinimumStaff = Profile.Id == IndustryProfiles.HospitalId ? 4 : 1;
+        OptimalStaff = Profile.Id == IndustryProfiles.HospitalId ? 6 : 2;
+        MaximumStaff = Profile.Id == IndustryProfiles.HospitalId ? 8 : 4;
+        RequiresOnCall = Profile.Id == IndustryProfiles.HospitalId;
+        RequiresHandover = Profile.Id == IndustryProfiles.HospitalId;
+        SetOperatingDays(Profile.Id == IndustryProfiles.HospitalId
+            ? StationSetup.AllDaysMask
+            : StationSetup.WeekdaysMask);
+        // Alle Schichten der Branche freigeben, Tage = Betriebstage.
+        foreach (var row in ShiftRules)
+        {
+            row.IsEnabled = true;
+            row.Monday = OperatingMonday;
+            row.Tuesday = OperatingTuesday;
+            row.Wednesday = OperatingWednesday;
+            row.Thursday = OperatingThursday;
+            row.Friday = OperatingFriday;
+            row.Saturday = OperatingSaturday;
+            row.Sunday = OperatingSunday;
+        }
+        RefreshShiftModelText();
+        StatusMessage = $"Neue {RootLabel}: Name und Vorgaben definieren, optional Zimmer/Betten " +
+                        "bzw. Untereinheiten generieren, dann speichern.";
+    }
+
+    private void ResetStationSettings()
+    {
+        Code = string.Empty;
+        Color = string.Empty;
+        Location = string.Empty;
+        Notes = string.Empty;
+        SelectedResponsible = Employees.FirstOrDefault(x => x.Id is null);
+        SelectedDeputy = Employees.FirstOrDefault(x => x.Id is null);
+        RequiresOnCall = false;
+        SelectedOnCallShift = ShiftOptions.FirstOrDefault(x => x.Id is null);
+        RestHours = IndustryRules.MinimumRestHours;
+        MinimumStaffCritical = true;
+        RequiresHandover = false;
+        ShowInPlanning = true;
+        SortOrder = 0;
+        SetOperatingDays(StationSetup.AllDaysMask);
+        ApplyRequirementsToRows(StationRequirements.Empty);
+        ResetStructureInputs();
+    }
+
+    private void ResetStructureInputs()
+    {
+        var defaults = StationSetup.DefaultStructure(Profile.Id);
+        StructureUnitCount = 0;
+        StructureUnitPattern = defaults.UnitNamePattern;
+        StructureUnitType = defaults.UnitType;
+        StructureUnitStartNumber = defaults.UnitStartNumber;
+        StructureSubUnitCount = 0;
+        StructureSubUnitPattern = defaults.SubUnitNamePattern;
+        StructureSubUnitType = defaults.SubUnitType;
+        StructurePreviewText = string.Empty;
+    }
+
+    private void SetOperatingDays(int mask)
+    {
+        OperatingMonday = StationSetup.IsOperatingDay(mask, DayOfWeek.Monday);
+        OperatingTuesday = StationSetup.IsOperatingDay(mask, DayOfWeek.Tuesday);
+        OperatingWednesday = StationSetup.IsOperatingDay(mask, DayOfWeek.Wednesday);
+        OperatingThursday = StationSetup.IsOperatingDay(mask, DayOfWeek.Thursday);
+        OperatingFriday = StationSetup.IsOperatingDay(mask, DayOfWeek.Friday);
+        OperatingSaturday = StationSetup.IsOperatingDay(mask, DayOfWeek.Saturday);
+        OperatingSunday = StationSetup.IsOperatingDay(mask, DayOfWeek.Sunday);
+    }
+
+    private int OperatingDaysMask =>
+        (OperatingMonday ? StationSetup.DayBit(DayOfWeek.Monday) : 0) |
+        (OperatingTuesday ? StationSetup.DayBit(DayOfWeek.Tuesday) : 0) |
+        (OperatingWednesday ? StationSetup.DayBit(DayOfWeek.Wednesday) : 0) |
+        (OperatingThursday ? StationSetup.DayBit(DayOfWeek.Thursday) : 0) |
+        (OperatingFriday ? StationSetup.DayBit(DayOfWeek.Friday) : 0) |
+        (OperatingSaturday ? StationSetup.DayBit(DayOfWeek.Saturday) : 0) |
+        (OperatingSunday ? StationSetup.DayBit(DayOfWeek.Sunday) : 0);
+
+    private StationStructureOptions CurrentStructureOptions() => new(
+        StructureUnitCount, StructureUnitPattern, StructureUnitType,
+        StructureUnitStartNumber, StructureSubUnitCount,
+        StructureSubUnitPattern, StructureSubUnitType);
+
+    [RelayCommand]
+    private void PreviewStructure()
+    {
+        var preview = StationSetup.BuildStructure(
+            string.IsNullOrWhiteSpace(Name) ? RootLabel : Name.Trim(),
+            CurrentStructureOptions(),
+            Workstations.Select(x => x.Name));
+        StructurePreviewText = preview.Summary;
+    }
+
+    [RelayCommand]
+    private void ApplyColor(string? color)
+    {
+        if (!string.IsNullOrWhiteSpace(color))
+            Color = color;
+    }
+
+    [RelayCommand]
+    private void AddQualification()
+    {
+        if (string.IsNullOrWhiteSpace(NewQualificationName))
+        {
+            StatusMessage = "Bitte einen Namen für die neue Qualifikation eingeben.";
+            return;
+        }
+        using var db = new AppDbContext();
+        var name = NewQualificationName.Trim();
+        if (db.Qualifications.Any(x => x.Name.ToLower() == name.ToLower()))
+        {
+            StatusMessage = $"Qualifikation „{name}“ existiert bereits.";
+            return;
+        }
+        db.Qualifications.Add(new Qualification { Name = name });
+        db.SaveChanges();
+        NewQualificationName = string.Empty;
+        Load(SelectedWorkstation?.Id);
+        StatusMessage = $"Qualifikation „{name}“ angelegt und steht jetzt zur Auswahl.";
+    }
+
+    /// <summary>Vorgaben einer bestehenden Station als Startwert übernehmen.</summary>
+    [RelayCommand]
+    private void CopySettingsFromSource()
+    {
+        if (SelectedCopySource?.Id is not int sourceId)
+        {
+            StatusMessage = "Bitte zuerst eine Station auswählen, deren Vorgaben übernommen werden sollen.";
+            return;
+        }
+        using var db = new AppDbContext();
+        var source = db.Workstations.AsNoTracking().FirstOrDefault(x => x.Id == sourceId);
+        if (source is null)
+        {
+            StatusMessage = "Die ausgewählte Station wurde nicht gefunden.";
+            return;
+        }
+        var draft = new Workstation();
+        StationSetup.CopySettings(source, draft);
+        Area = draft.Area;
+        Type = draft.Type;
+        Color = draft.Color;
+        Location = draft.Location;
+        Notes = draft.Notes ?? string.Empty;
+        MinimumStaff = draft.MinimumStaff;
+        OptimalStaff = draft.OptimalStaff;
+        MaximumStaff = draft.MaximumStaff;
+        SelectedRequiredQualification = Qualifications.FirstOrDefault(x => x.Id == draft.RequiredQualificationId)
+                                        ?? Qualifications.FirstOrDefault(x => x.Id is null);
+        SelectedResponsible = Employees.FirstOrDefault(x => x.Id == draft.ResponsibleEmployeeId)
+                              ?? Employees.FirstOrDefault(x => x.Id is null);
+        SelectedDeputy = Employees.FirstOrDefault(x => x.Id == draft.DeputyEmployeeId)
+                         ?? Employees.FirstOrDefault(x => x.Id is null);
+        RequiresOnCall = draft.RequiresOnCall;
+        SelectedOnCallShift = ShiftOptions.FirstOrDefault(x => x.Id == draft.OnCallShiftId)
+                              ?? ShiftOptions.FirstOrDefault(x => x.Id is null);
+        RestHours = draft.RestHours;
+        MinimumStaffCritical = draft.MinimumStaffCritical;
+        RequiresHandover = draft.RequiresHandover;
+        ShowInPlanning = draft.ShowInPlanning;
+        SetOperatingDays(draft.OperatingDaysMask);
+        var requirements = StationSetup.ParseRequirements(draft.StaffingRequirementsJson);
+        ApplyRequirementsToRows(requirements);
+        LoadShiftRules(SelectedWorkstation?.Id, requirements);
+        // Schichtmodell der Quelle übernehmen.
+        var sourceRules = db.WorkstationShiftRules.AsNoTracking()
+            .Where(x => x.WorkstationId == sourceId).ToList();
+        foreach (var row in ShiftRules)
+        {
+            var rule = sourceRules.FirstOrDefault(x => x.ShiftId == row.ShiftId);
+            row.IsEnabled = rule is not null;
+            row.Monday = rule?.Monday ?? false;
+            row.Tuesday = rule?.Tuesday ?? false;
+            row.Wednesday = rule?.Wednesday ?? false;
+            row.Thursday = rule?.Thursday ?? false;
+            row.Friday = rule?.Friday ?? false;
+            row.Saturday = rule?.Saturday ?? false;
+            row.Sunday = rule?.Sunday ?? false;
+        }
+        RefreshShiftModelText();
+        StatusMessage = $"Vorgaben von „{source.Name}“ übernommen – jetzt frei anpassen und speichern. " +
+                        "Name und Kurzcode wurden bewusst nicht kopiert.";
+    }
+
+    /// <summary>Station duplizieren, wahlweise mit Untereinheiten.</summary>
+    [RelayCommand]
+    private void DuplicateStation()
+    {
+        if (SelectedWorkstation is null)
+        {
+            StatusMessage = $"Bitte zuerst eine {RootLabel} in der Liste auswählen.";
+            return;
+        }
+        var answer = MessageBox.Show(
+            $"„{SelectedWorkstation.Name}“ duplizieren?\n\n" +
+            "Ja = mit Untereinheiten (Zimmer/Betten), Nein = nur die Station mit ihren Vorgaben, " +
+            "Abbrechen = nichts tun. Planungen werden nicht kopiert.",
+            $"{RootLabel} duplizieren",
+            MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+        if (answer == MessageBoxResult.Cancel)
+            return;
+        var withChildren = answer == MessageBoxResult.Yes;
+
+        using var db = new AppDbContext();
+        var all = db.Workstations.ToList();
+        var source = all.First(x => x.Id == SelectedWorkstation.Id);
+        var copy = new Workstation
+        {
+            Name = StationSetup.UniqueCopyName(source.Name, all.Select(x => x.Name)),
+            Code = string.Empty,
+            ParentWorkstationId = source.ParentWorkstationId,
+            IsActive = source.IsActive,
+            SortOrder = source.SortOrder
+        };
+        StationSetup.CopySettings(source, copy);
+        db.Workstations.Add(copy);
+        db.SaveChanges();
+        CopyShiftRules(db, source.Id, copy.Id);
+
+        var copiedChildren = 0;
+        if (withChildren)
+        {
+            var takenNames = all.Select(x => x.Name).Append(copy.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            copiedChildren = CopyChildren(db, all, source.Id, copy, takenNames);
+        }
+        db.SaveChanges();
+        Load(copy.Id);
+        StatusMessage = $"„{copy.Name}“ angelegt" +
+                        (withChildren ? $" inkl. {copiedChildren} Untereinheit(en)" : " ohne Untereinheiten") +
+                        ". Kurzcode bitte neu vergeben, Vorgaben frei anpassbar.";
+    }
+
+    private static void CopyShiftRules(AppDbContext db, int sourceId, int targetId)
+    {
+        foreach (var rule in db.WorkstationShiftRules.AsNoTracking()
+                     .Where(x => x.WorkstationId == sourceId).ToList())
+        {
+            db.WorkstationShiftRules.Add(new WorkstationShiftRule
+            {
+                WorkstationId = targetId,
+                ShiftId = rule.ShiftId,
+                Monday = rule.Monday, Tuesday = rule.Tuesday, Wednesday = rule.Wednesday,
+                Thursday = rule.Thursday, Friday = rule.Friday,
+                Saturday = rule.Saturday, Sunday = rule.Sunday
+            });
+        }
+    }
+
+    private int CopyChildren(
+        AppDbContext db, List<Workstation> all, int sourceParentId,
+        Workstation targetParent, HashSet<string> takenNames)
+    {
+        var count = 0;
+        foreach (var child in all.Where(x => x.ParentWorkstationId == sourceParentId)
+                     .OrderBy(x => x.SortOrder).ThenBy(x => x.Name))
+        {
+            var name = child.Name;
+            if (!takenNames.Add(name))
+            {
+                name = StationSetup.UniqueCopyName(child.Name, takenNames);
+                takenNames.Add(name);
+            }
+            var copy = new Workstation
+            {
+                Name = name,
+                Code = string.Empty,
+                ParentWorkstationId = targetParent.Id,
+                IsActive = child.IsActive,
+                SortOrder = child.SortOrder
+            };
+            StationSetup.CopySettings(child, copy);
+            db.Workstations.Add(copy);
+            db.SaveChanges();
+            CopyShiftRules(db, child.Id, copy.Id);
+            count += 1 + CopyChildren(db, all, child.Id, copy, takenNames);
+        }
+        return count;
+    }
+
+    /// <summary>Weitere Untereinheiten an eine bestehende Station anhängen.</summary>
+    [RelayCommand]
+    private void AddStructureToStation()
+    {
+        if (SelectedWorkstation is null)
+        {
+            StatusMessage = $"Bitte zuerst eine {RootLabel} auswählen oder neu erstellen und speichern.";
+            return;
+        }
+        if (StructureUnitCount <= 0)
+        {
+            StatusMessage = "Bitte die Anzahl Untereinheiten (z. B. Zimmer) eingeben.";
+            return;
+        }
+        using var db = new AppDbContext();
+        var station = db.Workstations.First(x => x.Id == SelectedWorkstation.Id);
+        var preview = StationSetup.BuildStructure(
+            station.Name, CurrentStructureOptions(),
+            db.Workstations.AsNoTracking().Select(x => x.Name).ToList());
+        var created = CreateChildren(db, station, preview.Units);
+        db.SaveChanges();
+        Load(station.Id);
+        StatusMessage = $"{created} Untereinheit(en) zu „{station.Name}“ hinzugefügt." +
+                        (preview.SkippedDuplicates.Count > 0
+                            ? $" Übersprungen (existiert bereits): {string.Join(", ", preview.SkippedDuplicates)}."
+                            : string.Empty);
+    }
+
+    private int CreateChildren(
+        AppDbContext db, Workstation parent, IReadOnlyList<StationChildSpec> specs)
+    {
+        var count = 0;
+        foreach (var spec in specs)
+        {
+            var child = new Workstation
+            {
+                Name = spec.Name,
+                Type = spec.Type,
+                Area = parent.Area,
+                Color = parent.Color,
+                Location = parent.Location,
+                ParentWorkstationId = parent.Id,
+                MinimumStaff = 0,
+                OptimalStaff = 1,
+                MaximumStaff = Math.Max(1, parent.MaximumStaff),
+                IsActive = true,
+                OperatingDaysMask = parent.OperatingDaysMask,
+                ShowInPlanning = parent.ShowInPlanning
+            };
+            db.Workstations.Add(child);
+            db.SaveChanges();
+            CopyShiftRules(db, parent.Id, child.Id);
+            db.SaveChanges();
+            count += 1 + CreateChildren(db, child, spec.Children);
+        }
+        return count;
+    }
+
+    [RelayCommand]
+    private void ToggleStationActive()
+    {
+        if (SelectedWorkstation is null) return;
+        using var db = new AppDbContext();
+        var station = db.Workstations.First(x => x.Id == SelectedWorkstation.Id);
+        station.IsActive = !station.IsActive;
+        db.SaveChanges();
+        Load(station.Id);
+        StatusMessage = station.IsActive
+            ? $"„{station.Name}“ ist wieder aktiv."
+            : $"„{station.Name}“ deaktiviert – Planungen und Untereinheiten bleiben erhalten.";
+    }
+
+    [RelayCommand]
+    private void MoveStation(string? direction)
+    {
+        if (SelectedWorkstation is null) return;
+        var delta = direction == "up" ? -1 : 1;
+        using var db = new AppDbContext();
+        var siblings = db.Workstations
+            .Where(x => x.ParentWorkstationId == SelectedWorkstation.ParentWorkstationId)
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.Name)
+            .ToList();
+        var index = siblings.FindIndex(x => x.Id == SelectedWorkstation.Id);
+        var swapIndex = index + delta;
+        if (index < 0 || swapIndex < 0 || swapIndex >= siblings.Count)
+        {
+            StatusMessage = "Weiter in diese Richtung geht es nicht.";
+            return;
+        }
+        // Reihenfolge explizit festschreiben, damit Sortierung stabil bleibt.
+        for (var i = 0; i < siblings.Count; i++)
+            siblings[i].SortOrder = (i + 1) * 10;
+        (siblings[index].SortOrder, siblings[swapIndex].SortOrder) =
+            (siblings[swapIndex].SortOrder, siblings[index].SortOrder);
+        db.SaveChanges();
+        Load(SelectedWorkstation.Id);
+        StatusMessage = "Reihenfolge angepasst.";
+    }
+
+    private void ApplyRequirementsToRows(StationRequirements requirements)
+    {
+        foreach (var row in QualificationRequirements)
+        {
+            var requirement = requirements.Qualifications
+                .FirstOrDefault(x => x.QualificationId == row.QualificationId);
+            row.MinimumCount = requirement?.MinimumCount ?? 0;
+            row.IsRequired = requirement is not null;
+        }
+    }
+
+    private StationRequirements CollectRequirements() => new(
+        ShiftRules
+            .Where(x => x.RequirementMinimum > 0 || x.RequirementOptimal > 0 || x.RequirementMaximum > 0)
+            .Select(x => new StationShiftRequirement(
+                x.ShiftId, x.ShiftName,
+                x.RequirementMinimum,
+                Math.Max(x.RequirementOptimal, x.RequirementMinimum),
+                Math.Max(x.RequirementMaximum, Math.Max(x.RequirementOptimal, x.RequirementMinimum))))
+            .ToList(),
+        QualificationRequirements
+            .Where(x => x.IsRequired && x.MinimumCount > 0)
+            .Select(x => new StationQualificationRequirement(
+                x.QualificationId, x.QualificationName, x.MinimumCount))
+            .ToList());
 
     [RelayCommand]
     private void ApplyShiftPreset(string? preset)
@@ -155,6 +639,21 @@ public partial class WorkstationManagementViewModel : ObservableObject
 
         using var db = new AppDbContext();
 
+        var identityError = StationSetup.ValidateIdentity(
+            Name, Code,
+            db.Workstations.AsNoTracking().ToList(),
+            SelectedWorkstation?.Id);
+        if (identityError is not null)
+        {
+            StatusMessage = identityError;
+            return;
+        }
+        if (RestHours < 0 || RestHours > 24)
+        {
+            StatusMessage = "Ruhezeit muss zwischen 0 und 24 Stunden liegen.";
+            return;
+        }
+
         var parentWorkstationId = SelectedParentWorkstation?.Id;
         var allWorkstations = db.Workstations.AsNoTracking()
             .Select(x => new { x.Id, x.Name, x.ParentWorkstationId })
@@ -200,6 +699,8 @@ public partial class WorkstationManagementViewModel : ObservableObject
 
         using var tx = db.Database.BeginTransaction();
         Workstation entity;
+        var createdChildren = 0;
+        IReadOnlyList<string> skippedChildren = Array.Empty<string>();
         try
         {
             if (SelectedWorkstation is null)
@@ -224,6 +725,23 @@ public partial class WorkstationManagementViewModel : ObservableObject
                 ? SelectedRequiredQualificationLevel?.Level ?? 2
                 : 0;
             entity.IsActive = IsActive;
+            entity.Code = Code.Trim();
+            entity.Color = Color.Trim();
+            entity.Location = Location.Trim();
+            entity.Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
+            entity.ResponsibleEmployeeId = SelectedResponsible?.Id;
+            entity.DeputyEmployeeId = SelectedDeputy?.Id;
+            entity.RequiresOnCall = RequiresOnCall;
+            entity.OnCallShiftId = SelectedOnCallShift?.Id;
+            entity.RestHours = RestHours;
+            entity.MinimumStaffCritical = MinimumStaffCritical;
+            entity.RequiresHandover = RequiresHandover;
+            entity.ShowInPlanning = ShowInPlanning;
+            entity.SortOrder = SortOrder;
+            entity.OperatingDaysMask = OperatingDaysMask;
+            var requirementsJson = StationSetup.SerializeRequirements(CollectRequirements());
+            entity.StaffingRequirementsJson =
+                string.IsNullOrEmpty(requirementsJson) ? null : requirementsJson;
 
             // Bei Neuanlagen wird die Id für die nachfolgenden Schichtregeln benötigt.
             db.SaveChanges();
@@ -248,6 +766,19 @@ public partial class WorkstationManagementViewModel : ObservableObject
                     Saturday = row.Saturday,
                     Sunday = row.Sunday
                 });
+            }
+
+            db.SaveChanges();
+
+            // V10: gewünschte Untereinheiten (Zimmer/Betten …) gleich mit
+            // anlegen; vorhandene Namen werden übersprungen, nie dupliziert.
+            if (StructureUnitCount > 0)
+            {
+                var preview = StationSetup.BuildStructure(
+                    entity.Name, CurrentStructureOptions(),
+                    db.Workstations.AsNoTracking().Select(x => x.Name).ToList());
+                createdChildren = CreateChildren(db, entity, preview.Units);
+                skippedChildren = preview.SkippedDuplicates;
             }
 
             db.SaveChanges();
@@ -312,6 +843,45 @@ public partial class WorkstationManagementViewModel : ObservableObject
         using var db = new AppDbContext();
 
         var qualificationId = SelectedRequiredQualification?.Id;
+        var responsibleId = SelectedResponsible?.Id;
+        var deputyId = SelectedDeputy?.Id;
+        var onCallShiftId = SelectedOnCallShift?.Id;
+        var requirementState = QualificationRequirements
+            .ToDictionary(x => x.QualificationId, x => (x.IsRequired, x.MinimumCount));
+
+        Employees.Clear();
+        Employees.Add(new WorkstationEmployeeOption(null, "— keine —"));
+        foreach (var employee in db.Employees.AsNoTracking()
+                     .Where(x => x.IsActive)
+                     .OrderBy(x => x.LastName).ThenBy(x => x.FirstName))
+            Employees.Add(new WorkstationEmployeeOption(
+                employee.Id, $"{employee.LastName}, {employee.FirstName}"));
+        SelectedResponsible = Employees.FirstOrDefault(x => x.Id == responsibleId)
+                              ?? Employees.FirstOrDefault(x => x.Id is null);
+        SelectedDeputy = Employees.FirstOrDefault(x => x.Id == deputyId)
+                         ?? Employees.FirstOrDefault(x => x.Id is null);
+
+        ShiftOptions.Clear();
+        ShiftOptions.Add(new WorkstationShiftOption(null, "— keine (Pikett/Bereitschaft erkennen) —"));
+        foreach (var shift in db.Shifts.AsNoTracking().AsEnumerable()
+                     .OrderBy(x => x.StartTime).ThenBy(x => x.Name))
+            ShiftOptions.Add(new WorkstationShiftOption(shift.Id, shift.Name));
+        SelectedOnCallShift = ShiftOptions.FirstOrDefault(x => x.Id == onCallShiftId)
+                              ?? ShiftOptions.FirstOrDefault(x => x.Id is null);
+
+        QualificationRequirements.Clear();
+        foreach (var qualification in db.Qualifications.AsNoTracking().OrderBy(x => x.Name))
+        {
+            requirementState.TryGetValue(qualification.Id, out var state);
+            QualificationRequirements.Add(new StationQualificationRequirementRow
+            {
+                QualificationId = qualification.Id,
+                QualificationName = qualification.Name,
+                IsRequired = state.IsRequired,
+                MinimumCount = state.MinimumCount
+            });
+        }
+
         Qualifications.Clear();
         Qualifications.Add(new WorkstationQualificationOption(null, "Keine Pflichtqualifikation"));
         foreach (var q in db.Qualifications.AsNoTracking().OrderBy(x => x.Name))
@@ -329,6 +899,14 @@ public partial class WorkstationManagementViewModel : ObservableObject
             item.ShiftModelSummary = BuildShiftModelSummary(item.ShiftRules);
             Workstations.Add(item);
         }
+
+        CopySourceOptions.Clear();
+        CopySourceOptions.Add(new WorkstationParentOption(null, "— Vorgaben von … übernehmen —"));
+        foreach (var candidate in Workstations
+                     .OrderBy(x => x.HierarchyPath, StringComparer.CurrentCultureIgnoreCase))
+            CopySourceOptions.Add(new WorkstationParentOption(
+                candidate.Id, $"{candidate.HierarchyPath} ({candidate.Type})"));
+        SelectedCopySource = CopySourceOptions[0];
 
         SelectedRequiredQualification = Qualifications.FirstOrDefault(x => x.Id == qualificationId)
                                         ?? Qualifications.FirstOrDefault(x => x.Id is null);
@@ -365,7 +943,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
                                     ?? ParentOptions[0];
     }
 
-    private void LoadShiftRules(int? workstationId)
+    private void LoadShiftRules(int? workstationId, StationRequirements? requirements = null)
     {
         using var db = new AppDbContext();
         var shifts = db.Shifts.AsNoTracking()
@@ -486,6 +1064,18 @@ public sealed record WorkstationQualificationOption(int? Id, string Name);
 
 public sealed record WorkstationParentOption(int? Id, string Label);
 
+public sealed record WorkstationEmployeeOption(int? Id, string Name);
+
+public sealed record WorkstationShiftOption(int? Id, string Name);
+
+public partial class StationQualificationRequirementRow : ObservableObject
+{
+    public int QualificationId { get; set; }
+    public string QualificationName { get; set; } = string.Empty;
+    [ObservableProperty] private bool isRequired;
+    [ObservableProperty] private int minimumCount;
+}
+
 public partial class WorkstationShiftRuleRow : ObservableObject
 {
     public int ShiftId { get; set; }
@@ -499,6 +1089,11 @@ public partial class WorkstationShiftRuleRow : ObservableObject
     [ObservableProperty] private bool friday;
     [ObservableProperty] private bool saturday;
     [ObservableProperty] private bool sunday;
+
+    // Besetzungs-Vorgabe dieser Station für diese Schicht (0 = keine Vorgabe).
+    [ObservableProperty] private int requirementMinimum;
+    [ObservableProperty] private int requirementOptimal;
+    [ObservableProperty] private int requirementMaximum;
 
     public bool HasAnyDay => Monday || Tuesday || Wednesday || Thursday || Friday || Saturday || Sunday;
 

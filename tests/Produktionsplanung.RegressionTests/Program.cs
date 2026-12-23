@@ -104,7 +104,8 @@ internal static partial class Program
             ("Dashboard expandable metric buttons toggle panel details", DashboardMetricButtonsToggleDetails),
             ("Industry profile switch is lossless and setup flag distinguishes new installs", IndustryProfileSwitchAndSetup),
             ("Industry rules warn on minimum staffing, on-call, rest time and homeoffice", IndustryRulesWarnings),
-            ("On-call calendar month, gaps, fairness and rest warnings", OnCallCalendarMonthGapsAndFairness)
+            ("On-call calendar month, gaps, fairness and rest warnings", OnCallCalendarMonthGapsAndFairness),
+            ("Station setup with own definitions, structure and rules", StationSetupOwnDefinitions)
         };
         var failed = 0;
         var failedNames = new List<string>();

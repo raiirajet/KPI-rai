@@ -10,9 +10,21 @@
 
         <StackPanel Margin="{StaticResource PageHeaderSpacing}">
             <TextBlock Text="{Binding WorkplacesLabel}" Style="{StaticResource PageTitleTextStyle}" />
-            <TextBlock Text="Besetzung, Qualifikationen, Hierarchie (z. B. Station → Zimmer → Bett, Linie → Maschine) und individuelle Schichtmodelle verwalten."
+            <TextBlock Text="Stationen selbst erstellen und eigene Vorgaben definieren: Struktur (Zimmer/Betten), Besetzung pro Schicht, Qualifikationen, Pikett, Ruhezeit, Verantwortliche. Keine festen Beispiel-Vorlagen."
                        Style="{StaticResource PageSubtitleTextStyle}"
                        Margin="0,4,0,0" />
+            <WrapPanel Margin="0,10,0,0">
+                <Button Content="{Binding CreateStationLabel}" Command="{Binding CreateStationCommand}"
+                        Style="{StaticResource PrimaryActionButtonStyle}" Margin="0,0,8,0" />
+                <Button Content="Duplizieren" Command="{Binding DuplicateStationCommand}"
+                        Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
+                <Button Content="Aktiv / Inaktiv" Command="{Binding ToggleStationActiveCommand}"
+                        Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
+                <Button Content="↑ Reihenfolge" Command="{Binding MoveStationCommand}" CommandParameter="up"
+                        Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
+                <Button Content="↓ Reihenfolge" Command="{Binding MoveStationCommand}" CommandParameter="down"
+                        Style="{StaticResource ActionButtonStyle}" />
+            </WrapPanel>
         </StackPanel>
 
         <Grid Grid.Row="1">
@@ -31,6 +43,7 @@
                           CanUserAddRows="False">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Name" Binding="{Binding IndentedName}" Width="1.35*" />
+                        <DataGridTextColumn Header="Code" Binding="{Binding Code}" Width="64" />
                         <DataGridTextColumn Header="Pfad" Binding="{Binding HierarchyPath}" Width="1.6*" />
                         <DataGridTextColumn Header="Typ" Binding="{Binding Type}" Width="0.8*" />
                         <DataGridTextColumn Header="Bereich" Binding="{Binding Area}" Width="*" />
@@ -47,7 +60,7 @@
             <Border Grid.Column="2" Style="{StaticResource EditorCardStyle}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <TextBlock Text="Arbeitsplatz bearbeiten"
+                        <TextBlock Text="{Binding EditorTitle}"
                                    Style="{StaticResource DialogTitleTextStyle}"
                                    Margin="0,0,0,16" />
 
@@ -66,6 +79,49 @@
                                 <TextBox Text="{Binding Area, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
                         </Grid>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Kurzcode (eindeutig, z. B. STA)" Style="{StaticResource FieldLabelTextStyle}" />
+                                <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Standort / Gebäude / Etage" Style="{StaticResource FieldLabelTextStyle}" />
+                                <TextBox Text="{Binding Location, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Margin="0,0,0,12">
+                            <TextBlock Text="Farbe (Planung/Dashboard)" Style="{StaticResource FieldLabelTextStyle}" />
+                            <WrapPanel>
+                                <TextBox Text="{Binding Color, UpdateSourceTrigger=PropertyChanged}" Width="110" Margin="0,0,8,0" />
+                                <ItemsControl ItemsSource="{Binding ColorPalette}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Width="38" Height="38" Margin="0,0,4,0"
+                                                    Background="{Binding}"
+                                                    Command="{Binding DataContext.ApplyColorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    ToolTip="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <StackPanel Margin="0,0,0,12">
+                            <TextBlock Text="Beschreibung / Notizen" Style="{StaticResource FieldLabelTextStyle}" />
+                            <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="38" />
+                        </StackPanel>
 
                         <StackPanel Margin="0,0,0,12">
                             <TextBlock Text="Typ" Style="{StaticResource FieldLabelTextStyle}" />
@@ -86,6 +142,65 @@
                             <TextBlock Text="Hierarchie z. B. Station → Zimmer → Bett, Linie → Maschine oder Team → Arbeitsplatz. Sich selbst und eigene untergeordnete Arbeitsplätze stehen nicht zur Auswahl."
                                        Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
                         </StackPanel>
+
+                        <Border Style="{StaticResource FilterBarStyle}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Struktur selbst definieren (Zimmer/Betten bzw. Untereinheiten)" Style="{StaticResource CardTitleTextStyle}" />
+                                <TextBlock Text="Anzahl und Namensmuster eingeben – {n} = laufende Nummer, {zimmer} = Zimmernummer, {station} = Stationsname. Vorschau prüfen, beim Speichern werden die Untereinheiten angelegt. Vorhandene Namen werden übersprungen."
+                                           Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="90" /><ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="110" /><ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="90" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Anzahl" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBox Text="{Binding StructureUnitCount}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Namensmuster" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBox Text="{Binding StructureUnitPattern, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Typ" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBox Text="{Binding StructureUnitType, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="6">
+                                        <TextBlock Text="Start-Nr." Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBox Text="{Binding StructureUnitStartNumber}" />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="90" /><ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="110" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Je Einheit" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBox Text="{Binding StructureSubUnitCount}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Muster Unter-Einheit (z. B. Bett {zimmer}.{n})" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBox Text="{Binding StructureSubUnitPattern, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Typ" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBox Text="{Binding StructureSubUnitType, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </Grid>
+                                <WrapPanel>
+                                    <Button Content="Vorschau" Command="{Binding PreviewStructureCommand}"
+                                            Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
+                                    <Button Content="Untereinheiten hinzufügen" Command="{Binding AddStructureToStationCommand}"
+                                            Style="{StaticResource ActionButtonStyle}" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding StructurePreviewText}" TextWrapping="Wrap"
+                                           Style="{StaticResource SecondaryTextStyle}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
 
                         <Grid Margin="0,0,0,16">
                             <Grid.ColumnDefinitions>
@@ -250,6 +365,136 @@
                                           SelectedItem="{Binding SelectedRequiredQualificationLevel, Mode=TwoWay}"
                                           DisplayMemberPath="Name" />
                             </StackPanel>
+                        </Grid>
+
+                        <Border Style="{StaticResource FilterBarStyle}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Besetzungs-Vorgaben pro Schicht" Style="{StaticResource CardTitleTextStyle}" />
+                                <TextBlock Text="Min / Optimal / Max je Schicht (z. B. Früh 4, Spät 3, Nacht 2). 0 = keine Vorgabe, dann gilt die allgemeine Mindestbesetzung oben."
+                                           Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                                <ItemsControl ItemsSource="{Binding ShiftRules}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" /><ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="80" /><ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="80" /><ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="80" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding ShiftName}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBox Grid.Column="2" Text="{Binding RequirementMinimum}" ToolTip="Minimum" />
+                                                <TextBox Grid.Column="4" Text="{Binding RequirementOptimal}" ToolTip="Optimal" />
+                                                <TextBox Grid.Column="6" Text="{Binding RequirementMaximum}" ToolTip="Maximum" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="Spalten: Minimum · Optimal · Maximum" Style="{StaticResource SecondaryTextStyle}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource FilterBarStyle}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Geforderte Qualifikationen (Mindestanzahl)" Style="{StaticResource CardTitleTextStyle}" />
+                                <TextBlock Text="Welche Qualifikationen auf dieser Station mindestens vertreten sein müssen."
+                                           Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                                <ItemsControl ItemsSource="{Binding QualificationRequirements}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" /><ColumnDefinition Width="10" />
+                                                    <ColumnDefinition Width="90" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox Content="{Binding QualificationName}" IsChecked="{Binding IsRequired}" VerticalAlignment="Center" />
+                                                <TextBox Grid.Column="2" Text="{Binding MinimumCount}" IsEnabled="{Binding IsRequired}" ToolTip="Mindestanzahl" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Text="{Binding NewQualificationName, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="Neue Qualifikation" />
+                                    <Button Grid.Column="2" Content="Qualifikation anlegen" Command="{Binding AddQualificationCommand}"
+                                            Style="{StaticResource ActionButtonStyle}" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource FilterBarStyle}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Regeln dieser Station" Style="{StaticResource CardTitleTextStyle}" />
+                                <TextBlock Text="Diese Vorgaben steuern die Warnungen in Dashboard/Konfliktzentrale und im Pikett-Kalender."
+                                           Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,3,0,10" />
+                                <WrapPanel Margin="0,0,0,10">
+                                    <CheckBox Content="Pikett nötig" IsChecked="{Binding RequiresOnCall}" Margin="0,0,16,6" />
+                                    <CheckBox Content="Mindestbesetzung kritisch" IsChecked="{Binding MinimumStaffCritical}" Margin="0,0,16,6" />
+                                    <CheckBox Content="Schichtübergabe nötig" IsChecked="{Binding RequiresHandover}" Margin="0,0,16,6" />
+                                    <CheckBox Content="Im Dienstplan sichtbar" IsChecked="{Binding ShowInPlanning}" Margin="0,0,16,6" />
+                                </WrapPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" /><ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="140" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Pikett-Schicht" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <ComboBox ItemsSource="{Binding ShiftOptions}"
+                                                  SelectedItem="{Binding SelectedOnCallShift, Mode=TwoWay}"
+                                                  DisplayMemberPath="Name" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Ruhezeit (Std.)" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBox Text="{Binding RestHours}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="Betriebstage" Style="{StaticResource FieldLabelTextStyle}" />
+                                <WrapPanel>
+                                    <CheckBox Content="Mo" IsChecked="{Binding OperatingMonday}" Margin="0,0,10,0" />
+                                    <CheckBox Content="Di" IsChecked="{Binding OperatingTuesday}" Margin="0,0,10,0" />
+                                    <CheckBox Content="Mi" IsChecked="{Binding OperatingWednesday}" Margin="0,0,10,0" />
+                                    <CheckBox Content="Do" IsChecked="{Binding OperatingThursday}" Margin="0,0,10,0" />
+                                    <CheckBox Content="Fr" IsChecked="{Binding OperatingFriday}" Margin="0,0,10,0" />
+                                    <CheckBox Content="Sa" IsChecked="{Binding OperatingSaturday}" Margin="0,0,10,0" />
+                                    <CheckBox Content="So" IsChecked="{Binding OperatingSunday}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Stationsleitung / Ansprechperson" Style="{StaticResource FieldLabelTextStyle}" />
+                                <ComboBox ItemsSource="{Binding Employees}"
+                                          SelectedItem="{Binding SelectedResponsible, Mode=TwoWay}"
+                                          DisplayMemberPath="Name" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Stellvertretung" Style="{StaticResource FieldLabelTextStyle}" />
+                                <ComboBox ItemsSource="{Binding Employees}"
+                                          SelectedItem="{Binding SelectedDeputy, Mode=TwoWay}"
+                                          DisplayMemberPath="Name" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox ItemsSource="{Binding CopySourceOptions}"
+                                      SelectedItem="{Binding SelectedCopySource, Mode=TwoWay}"
+                                      DisplayMemberPath="Label" />
+                            <Button Grid.Column="2" Content="Vorgaben übernehmen" Command="{Binding CopySettingsFromSourceCommand}"
+                                    Style="{StaticResource ActionButtonStyle}" />
                         </Grid>
 
                         <CheckBox Content="Arbeitsplatz aktiv" IsChecked="{Binding IsActive}" Margin="0,2,0,14" />

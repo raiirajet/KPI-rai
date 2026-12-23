@@ -47,6 +47,30 @@ public static class CentralDatabaseService
             await central.Database.ExecuteSqlRawAsync(
                 $"ALTER TABLE \"{schema}\".\"Workstations\" ADD COLUMN IF NOT EXISTS \"ParentWorkstationId\" integer NULL;",
                 cancellationToken);
+            // V10: selbst definierte Stations-Vorgaben (Code, Farbe, Regeln, …).
+            foreach (var column in new[]
+                     {
+                         "\"Code\" text NOT NULL DEFAULT ''",
+                         "\"Color\" text NOT NULL DEFAULT ''",
+                         "\"Location\" text NOT NULL DEFAULT ''",
+                         "\"Notes\" text NULL",
+                         "\"ResponsibleEmployeeId\" integer NULL",
+                         "\"DeputyEmployeeId\" integer NULL",
+                         "\"RequiresOnCall\" boolean NOT NULL DEFAULT FALSE",
+                         "\"OnCallShiftId\" integer NULL",
+                         "\"RestHours\" double precision NOT NULL DEFAULT 11",
+                         "\"MinimumStaffCritical\" boolean NOT NULL DEFAULT TRUE",
+                         "\"RequiresHandover\" boolean NOT NULL DEFAULT FALSE",
+                         "\"ShowInPlanning\" boolean NOT NULL DEFAULT TRUE",
+                         "\"SortOrder\" integer NOT NULL DEFAULT 0",
+                         "\"OperatingDaysMask\" integer NOT NULL DEFAULT 127",
+                         "\"StaffingRequirementsJson\" text NULL"
+                     })
+            {
+                await central.Database.ExecuteSqlRawAsync(
+                    $"ALTER TABLE \"{schema}\".\"Workstations\" ADD COLUMN IF NOT EXISTS {column};",
+                    cancellationToken);
+            }
         }
 
         if (!await central.UserAccounts.AsNoTracking().AnyAsync(cancellationToken))
