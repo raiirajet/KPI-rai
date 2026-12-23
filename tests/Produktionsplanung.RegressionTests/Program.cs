@@ -107,7 +107,8 @@ internal static partial class Program
             ("On-call calendar month, gaps, fairness and rest warnings", OnCallCalendarMonthGapsAndFairness),
             ("Station setup with own definitions, structure and rules", StationSetupOwnDefinitions),
             ("Clear structure navigation, dashboard sections and first steps", ClearStructureNavigationDashboardAndFirstSteps),
-            ("Setup wizard applies presets idempotently and skippable", SetupWizardApplyIdempotentAndSkippable)
+            ("Setup wizard applies presets idempotently and skippable", SetupWizardApplyIdempotentAndSkippable),
+            ("Week plan drag and drop validation, matrix, move copy delete undo", WeekPlanDragDropValidationAndMatrix)
         };
         var failed = 0;
         var failedNames = new List<string>();

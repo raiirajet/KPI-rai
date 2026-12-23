@@ -39,20 +39,149 @@
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel>
+                <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Margin="0,0,0,12" AutomationProperties.LiveSetting="Polite" />
                 <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Wochenaktionen" Style="{StaticResource SectionHeaderTextStyle}" />
-                            <TextBlock Text="Die Vorwoche kann nur in eine noch leere Zielwoche kopiert werden. Der PDF-Wochenplan fasst Produkt, Maschine, Schicht und Mitarbeiter kompakt auf 1–2 A4-Seiten zusammen."
-                                       Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" />
-                            <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="Vorwoche kopieren" Margin="18,0,0,0"
-                                VerticalAlignment="Center" Command="{Binding CopyPreviousWeekCommand}" Style="{StaticResource ActionButtonStyle}" />
-                    </Grid>
+                    <StackPanel>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="{Binding MatrixTitle}" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <TextBlock Text="Einsätze ziehen zum Verschieben (Strg = kopieren), offene Schichten aus der Palette ziehen, Klick auf leere Zelle erstellt, Doppelklick bearbeitet, Entf löscht."
+                                           Style="{StaticResource SecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ConflictSummary}" FontWeight="SemiBold" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                <Button Content="Mitarbeitende" Command="{Binding ShowEmployeesCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
+                                <Button Content="Stationen" Command="{Binding ShowStationsCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
+                                <Button Content="Rückgängig" Command="{Binding UndoLastCommand}" IsEnabled="{Binding CanUndo}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
+                                <Button Content="Vorwoche kopieren" Command="{Binding CopyPreviousWeekCommand}" Style="{StaticResource ActionButtonStyle}" />
+                            </WrapPanel>
+                        </Grid>
+
+                        <WrapPanel Margin="0,8,0,10">
+                            <TextBox Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="190" Height="38" Margin="0,0,8,0"
+                                     ToolTip="Mitarbeiter oder Station suchen" />
+                            <ComboBox ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
+                                      DisplayMemberPath="Name" Width="190" Height="38" Margin="0,0,12,0" VerticalAlignment="Center"
+                                      ToolTip="Bereichsfilter: nur eine Station / Linie / ein Team (inkl. Unterebenen)" />
+                            <CheckBox Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}" VerticalAlignment="Center"
+                                      ToolTip="Nur Zeilen mit Konflikt oder Abwesenheit trotz Einsatz anzeigen" />
+                            <Border x:Name="TrashZone" AllowDrop="True" Margin="16,0,0,0" Padding="14,8"
+                                    Background="{StaticResource DangerSoftBrush}" BorderBrush="{StaticResource DangerBorderBrush}"
+                                    BorderThickness="1" CornerRadius="8"
+                                    DragOver="Trash_DragOver" Drop="Trash_Drop"
+                                    ToolTip="Einsatz hierher ziehen zum Löschen">
+                                <TextBlock Text="🗑 Entfernen" FontWeight="SemiBold" Foreground="{StaticResource DangerBrush}" />
+                            </Border>
+                        </WrapPanel>
+
+                        <TextBlock Text="Offene Schichten (ziehen zum Erstellen)" FontWeight="SemiBold" Margin="0,0,0,6" />
+                        <ItemsControl ItemsSource="{Binding PaletteItems}" Margin="0,0,0,12">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Tag="{Binding}" Cursor="Hand" Margin="0,0,8,8" Padding="10,6" CornerRadius="8"
+                                            Background="{StaticResource SubtleSurfaceBrush}" BorderThickness="1"
+                                            BorderBrush="{Binding ColorBrush}" ToolTip="{Binding Detail}"
+                                            PreviewMouseLeftButtonDown="Palette_MouseDown" PreviewMouseMove="Palette_MouseMove">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource SecondaryTextStyle}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="" />
+                            <ItemsControl Grid.Column="1" ItemsSource="{Binding DaySummaries}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="7" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="2,0" Padding="6,4" CornerRadius="6" Background="{StaticResource SubtleSurfaceBrush}">
+                                            <StackPanel HorizontalAlignment="Center">
+                                                <TextBlock Text="{Binding Header}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                                <TextBlock Text="{Binding Text}" Foreground="{Binding StatusBrush}" HorizontalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding MatrixRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                            <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding SubLabel}" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Cells}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><UniformGrid Columns="7" /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Tag="{Binding}" AllowDrop="True" MinHeight="58" Margin="2" Padding="4" CornerRadius="6"
+                                                            Background="{Binding BackgroundBrush}"
+                                                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                                            DragOver="Cell_DragOver" DragLeave="Cell_DragLeave" Drop="Cell_Drop"
+                                                            PreviewMouseLeftButtonDown="Cell_MouseDown" PreviewMouseLeftButtonUp="Cell_MouseUp">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding AbsenceText}" Foreground="{StaticResource DangerBrush}"
+                                                                       FontWeight="SemiBold" TextWrapping="Wrap"
+                                                                       Visibility="{Binding HasAbsence, Converter={StaticResource BoolToVisibility}}" />
+                                                            <ItemsControl ItemsSource="{Binding Chips}">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Border Tag="{Binding}" Cursor="Hand" Margin="0,0,0,4" Padding="6,4" CornerRadius="6"
+                                                                                Background="{StaticResource CardBrush}" BorderThickness="2"
+                                                                                BorderBrush="{Binding ColorBrush}" ToolTip="{Binding ToolTip}"
+                                                                                PreviewMouseLeftButtonDown="Chip_MouseDown"
+                                                                                PreviewMouseMove="Chip_MouseMove"
+                                                                                MouseLeftButtonUp="Chip_MouseUp">
+                                                                            <Border.ContextMenu>
+                                                                                <ContextMenu>
+                                                                                    <MenuItem Header="Bearbeiten" Click="ChipEdit_Click" />
+                                                                                    <MenuItem Header="Auf nächsten Tag kopieren" Click="ChipCopy_Click" />
+                                                                                    <MenuItem Header="Löschen" Click="ChipDelete_Click" />
+                                                                                </ContextMenu>
+                                                                            </Border.ContextMenu>
+                                                                            <StackPanel>
+                                                                                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                                                                            </StackPanel>
+                                                                        </Border>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Expander Header="Legende" Margin="0,10,0,0">
+                            <TextBlock TextWrapping="Wrap" Margin="0,6,0,0"
+                                       Text="Farbiger Rand = Station. Heute ist hellblau, Wochenende grau. Beim Ziehen: grün = frei, gelb = Warnung (Ruhezeit/Pikett, Ablegen möglich), rot = Konflikt (Abwesenheit, Doppelbelegung, Qualifikation, Schicht nicht freigegeben – Ablegen blockiert). Besetzungs-Zeile oben: rot unter Mindestbesetzung, gelb unter Optimal, grün ok." />
+                        </Expander>
+                    </StackPanel>
                 </Border>
 
+                <Expander Header="Mehr: Online-Wochenplan und Auftragsabdeckung" Margin="0,0,0,16">
+                    <StackPanel Margin="0,12,0,0">
                 <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
                     <StackPanel>
                         <TextBlock Text="Online-Wochenplan" Style="{StaticResource SectionHeaderTextStyle}"/>
@@ -96,77 +225,8 @@
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,4">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock Text="Mitarbeiterübersicht" Style="{StaticResource SectionHeaderTextStyle}" VerticalAlignment="Center" />
-                            <ComboBox Grid.Column="1" ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
-                                      DisplayMemberPath="Name" Width="190" Height="38" VerticalAlignment="Center"
-                                      ToolTip="Bereichsfilter: nur Mitarbeitende mit Einsatz in dieser Station / Linie / diesem Team anzeigen" />
-                        </Grid>
-                        <TextBlock Text="Arbeitsplatz (kurz), Schicht und Zeit pro Mitarbeiter und Tag; voller Pfad im Tooltip. Abwesenheiten werden direkt in der Zelle angezeigt."
-                                   Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,10" />
-                        <DataGrid ItemsSource="{Binding VisibleEmployeeRows}" AutoGenerateColumns="False" IsReadOnly="True"
-                                  CanUserAddRows="False" HeadersVisibility="Column" MinHeight="310"
-                                  HorizontalScrollBarVisibility="Auto">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Mitarbeiter" Binding="{Binding EmployeeName}" Width="150" ElementStyle="{StaticResource WeekCellText}" />
-                                <DataGridTextColumn Header="Funktion" Binding="{Binding Role}" Width="120" ElementStyle="{StaticResource WeekCellText}" />
-                                <DataGridTemplateColumn Header="Montag" Width="132">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Monday}" ToolTip="{Binding MondayToolTip}" Style="{StaticResource WeekCellText}" />
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="Dienstag" Width="132">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Tuesday}" ToolTip="{Binding TuesdayToolTip}" Style="{StaticResource WeekCellText}" />
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="Mittwoch" Width="132">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Wednesday}" ToolTip="{Binding WednesdayToolTip}" Style="{StaticResource WeekCellText}" />
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="Donnerstag" Width="132">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Thursday}" ToolTip="{Binding ThursdayToolTip}" Style="{StaticResource WeekCellText}" />
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="Freitag" Width="132">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Friday}" ToolTip="{Binding FridayToolTip}" Style="{StaticResource WeekCellText}" />
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="Samstag" Width="132">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Saturday}" ToolTip="{Binding SaturdayToolTip}" Style="{StaticResource WeekCellText}" />
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="Sonntag" Width="132">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Sunday}" ToolTip="{Binding SundayToolTip}" Style="{StaticResource WeekCellText}" />
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
                     </StackPanel>
-                </Border>
-
+                </Expander>
                 <Grid Margin="0,0,0,16">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,16,0">
@@ -220,5 +280,29 @@
                 </Grid>
             </StackPanel>
         </ScrollViewer>
+        <Popup x:Name="QuickPickerPopup" Placement="MousePoint" StaysOpen="False" AllowsTransparency="True">
+            <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Width="320">
+                <StackPanel>
+                    <TextBlock x:Name="QuickPickerTitle" Text="Einsatz erstellen" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
+                    <TextBlock Text="Mitarbeiter" Style="{StaticResource FieldLabelTextStyle}" />
+                    <ComboBox ItemsSource="{Binding PickerEmployees}" SelectedItem="{Binding SelectedPickerEmployee, Mode=TwoWay}"
+                              Height="38" Margin="0,4,0,10">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate><TextBlock><Run Text="{Binding LastName}" /><Run Text=", " /><Run Text="{Binding FirstName}" /></TextBlock></DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="Schicht" Style="{StaticResource FieldLabelTextStyle}" />
+                    <ComboBox ItemsSource="{Binding PickerShifts}" SelectedItem="{Binding SelectedPickerShift, Mode=TwoWay}"
+                              DisplayMemberPath="Name" Height="38" Margin="0,4,0,10" />
+                    <TextBlock Text="Station / Arbeitsplatz" Style="{StaticResource FieldLabelTextStyle}" />
+                    <ComboBox ItemsSource="{Binding PickerWorkstations}" SelectedItem="{Binding SelectedPickerWorkstation, Mode=TwoWay}"
+                              DisplayMemberPath="DisplayLabel" Height="38" Margin="0,4,0,14" />
+                    <WrapPanel HorizontalAlignment="Right">
+                        <Button Content="Abbrechen" Click="QuickPickerCancel_Click" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
+                        <Button Content="Speichern" Click="QuickPickerSave_Click" Style="{StaticResource PrimaryActionButtonStyle}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </Popup>
     </Grid>
 </UserControl>
