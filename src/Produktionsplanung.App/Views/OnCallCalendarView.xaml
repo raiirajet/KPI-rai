@@ -1,0 +1,212 @@
+<UserControl x:Class="Produktionsplanung.App.Views.OnCallCalendarView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource SurfaceBrush}">
+    <UserControl.Resources>
+        <Style x:Key="OnCallDayButtonStyle" TargetType="Button">
+            <Setter Property="MinHeight" Value="88" />
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="Padding" Value="6" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="{StaticResource CardBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasGap}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource DangerBorderBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsToday}" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}" />
+                    <Setter Property="BorderThickness" Value="2" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsInMonth}" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Margin="{StaticResource PageHeaderSpacing}">
+            <TextBlock Text="Pikett-Kalender" Style="{StaticResource PageTitleTextStyle}" />
+            <TextBlock Text="Pikett und Bereitschaft im Monat: Lücken rot, heute umrandet. Tag anklicken und rechts zuweisen."
+                       Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,0" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource FilterBarStyle}" Margin="0,0,0,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="190" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="240" />
+                </Grid.ColumnDefinitions>
+                <Button Content="◀ Vormonat" Command="{Binding PreviousMonthCommand}"
+                        Style="{StaticResource ActionButtonStyle}" VerticalAlignment="Bottom" />
+                <Button Grid.Column="2" Content="Folgemonat ▶" Command="{Binding NextMonthCommand}"
+                        Style="{StaticResource ActionButtonStyle}" VerticalAlignment="Bottom" />
+                <StackPanel Grid.Column="4">
+                    <TextBlock Text="Monat" Style="{StaticResource FieldLabelTextStyle}" />
+                    <TextBlock Text="{Binding MonthTitle}" FontSize="18" FontWeight="SemiBold"
+                               VerticalAlignment="Center" MinHeight="38" />
+                </StackPanel>
+                <Button Grid.Column="6" Content="Heute" Command="{Binding CurrentMonthCommand}"
+                        Style="{StaticResource ActionButtonStyle}" VerticalAlignment="Bottom" />
+                <TextBlock Grid.Column="8" Text="{Binding MonthSummary}" TextWrapping="Wrap"
+                           Style="{StaticResource BodyTextStyle}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="10">
+                    <TextBlock Text="Station" Style="{StaticResource FieldLabelTextStyle}" />
+                    <ComboBox ItemsSource="{Binding StationFilterOptions}"
+                              SelectedItem="{Binding SelectedStationFilter}"
+                              DisplayMemberPath="DisplayText" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.9*" MinWidth="560" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="*" MinWidth="320" />
+            </Grid.ColumnDefinitions>
+
+            <Border Style="{StaticResource SectionCardStyle}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <ItemsControl ItemsSource="{Binding WeekdayHeaders}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><UniformGrid Columns="7" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" Margin="0,0,0,6" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <ItemsControl Grid.Row="1" ItemsSource="{Binding Days}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><UniformGrid Columns="7" Rows="6" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource OnCallDayButtonStyle}"
+                                        Command="{Binding DataContext.SelectDayCommand,
+                                                  RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DayNumberText}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding EntriesText}" TextWrapping="Wrap"
+                                                   FontSize="11" Margin="0,2,0,0" />
+                                        <TextBlock Text="{Binding Coverage.SummaryText}" FontSize="10"
+                                                   Style="{StaticResource SecondaryTextStyle}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource EditorCardStyle}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                        <TextBlock Text="{Binding SelectedDayTitle}" Style="{StaticResource DialogTitleTextStyle}" />
+                        <TextBlock Text="{Binding SelectedDayCoverage}" Style="{StaticResource SecondaryTextStyle}"
+                                   Margin="0,3,0,12" TextWrapping="Wrap" />
+
+                        <TextBlock Text="Pikett-Einträge an diesem Tag" Style="{StaticResource FieldLabelTextStyle}" />
+                        <ListBox ItemsSource="{Binding SelectedDay.Entries}"
+                                 SelectedItem="{Binding SelectedEntry}" MinHeight="52" Margin="0,0,0,12">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock>
+                                        <Run Text="{Binding DisplayText}" />
+                                        <Run Text=" · " />
+                                        <Run Text="{Binding TimeText}" />
+                                        <Run Text=" · " />
+                                        <Run Text="{Binding WorkstationName}" />
+                                    </TextBlock>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock Text="Person" Style="{StaticResource FieldLabelTextStyle}" />
+                        <ComboBox ItemsSource="{Binding EmployeeOptions}"
+                                  SelectedItem="{Binding SelectedEmployee}"
+                                  DisplayMemberPath="DisplayText" Margin="0,0,0,12" />
+
+                        <TextBlock Text="Pikett-Schicht" Style="{StaticResource FieldLabelTextStyle}" />
+                        <ComboBox ItemsSource="{Binding OnCallShiftOptions}"
+                                  SelectedItem="{Binding SelectedShift}"
+                                  DisplayMemberPath="DisplayText" Margin="0,0,0,12" />
+                        <TextBlock Text="{Binding SetupHint}" TextWrapping="Wrap"
+                                   Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,12" />
+
+                        <TextBlock Text="Station / Arbeitsplatz" Style="{StaticResource FieldLabelTextStyle}" />
+                        <ComboBox ItemsSource="{Binding WorkstationOptions}"
+                                  SelectedItem="{Binding SelectedWorkstation}"
+                                  DisplayMemberPath="DisplayText" Margin="0,0,0,16" />
+
+                        <Grid Margin="0,0,0,16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button Content="Neu" Command="{Binding NewEntryCommand}"
+                                    Style="{StaticResource ActionButtonStyle}" />
+                            <Button Grid.Column="2" Content="Speichern" Command="{Binding SaveCommand}"
+                                    Style="{StaticResource PrimaryActionButtonStyle}" />
+                            <Button Grid.Column="4" Content="Löschen" Command="{Binding DeleteCommand}"
+                                    Style="{StaticResource DangerActionButtonStyle}" />
+                        </Grid>
+
+                        <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap"
+                                   Style="{StaticResource BodyTextStyle}" Margin="0,0,0,16" />
+
+                        <TextBlock Text="Pikett pro Person (Monat)" Style="{StaticResource SectionHeaderTextStyle}"
+                                   Margin="0,0,0,8" />
+                        <ItemsControl ItemsSource="{Binding Fairness}" Margin="0,0,0,16">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayText}" Margin="0,1" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="Warnungen" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,8" />
+                        <ItemsControl ItemsSource="{Binding Warnings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

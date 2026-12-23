@@ -91,7 +91,7 @@ public partial class MainWindow : Window
         TopbarInitialsBlock.Text = GetInitials(user?.DisplayName);
         VersionBlock.Text = $"Version {Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0"}";
         var canOperate = SessionService.IsPlannerOrAdmin;
-        PlanningCalendarButton.IsEnabled = canOperate; WhatIfPlanningButton.IsEnabled = canOperate;
+        PlanningCalendarButton.IsEnabled = canOperate; OnCallCalendarButton.IsEnabled = canOperate; WhatIfPlanningButton.IsEnabled = canOperate;
         WorkTimeCalendarButton.IsEnabled = canOperate; ProductionOrdersButton.IsEnabled = canOperate; ManufacturingControlButton.IsEnabled = canOperate; ProductionActualButton.IsEnabled = canOperate;
         ShiftHandoverButton.IsEnabled = canOperate;
         EmployeesButton.IsEnabled = canOperate; WorkstationsButton.IsEnabled = canOperate;
@@ -314,6 +314,7 @@ public partial class MainWindow : Window
 
     private void ShowDashboard_Click(object sender, RoutedEventArgs e) => Navigate(CreateEntry(NavigationRoute.Dashboard));
     private void ShowPlanningCalendar_Click(object sender, RoutedEventArgs e) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.PlanningCalendar)); }
+    private void ShowOnCallCalendar_Click(object sender, RoutedEventArgs e) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.OnCallCalendar)); }
     private void ShowWhatIfPlanning_Click(object sender, RoutedEventArgs e) => OpenWhatIfPlanning();
     private void ShowWorkTimeCalendar_Click(object sender, RoutedEventArgs e) => OpenWorkTimeCalendar();
     private void ShowProductionOrders_Click(object sender, RoutedEventArgs e) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.ProductionOrders)); }
@@ -383,6 +384,7 @@ public partial class MainWindow : Window
         NavigationRoute.Dashboard => new(route, "Dashboard", nameof(DashboardButton), () => new DashboardView()),
         NavigationRoute.PlanningCalendar => new(route, "Planung", nameof(PlanningCalendarButton),
             () => new PlanningCalendarView(date?.Date, date.HasValue ? (int?)0 : null), Date: date?.Date),
+        NavigationRoute.OnCallCalendar => new(route, "Pikett-Kalender", nameof(OnCallCalendarButton), () => new OnCallCalendarView()),
         NavigationRoute.WhatIfPlanning => new(route, "What-if-Simulation", nameof(WhatIfPlanningButton), () => new WhatIfPlanningView()),
         NavigationRoute.WorkTimeCalendar => new(route, "Arbeitszeit / Betrieb", nameof(WorkTimeCalendarButton), () => new WorkTimeCalendarView()),
         NavigationRoute.ProductionOrders when productionOrderId.HasValue => new(route, "Produktionsaufträge", nameof(ProductionOrdersButton), () => new ProductionOrdersView(productionOrderId.Value), ProductionOrderId: productionOrderId),
@@ -682,7 +684,10 @@ public partial class MainWindow : Window
     {
         var profile = IndustryProfiles.Current;
         ApplyGroup(PlanningGroupHeader, "ÜBERSICHT & PLANUNG", planningGroupCollapsed,
-            DashboardButton, PlanningCalendarButton, WhatIfPlanningButton, WorkTimeCalendarButton);
+            DashboardButton, PlanningCalendarButton, OnCallCalendarButton, WhatIfPlanningButton, WorkTimeCalendarButton);
+        // Pikett-Kalender (V9): Spital-Profil oder Admin zum Testen.
+        if (profile.Id != IndustryProfiles.HospitalId && !SessionService.IsAdministrator)
+            OnCallCalendarButton.Visibility = Visibility.Collapsed;
         ApplyGroup(ProductionGroupHeader, profile.OperationsGroupTitle, productionGroupCollapsed,
             ShiftHandoverButton, AnalyticsButton);
         // Produktionsmodule nur im Produktionsprofil zeigen; sonst bleiben die
@@ -926,7 +931,7 @@ public partial class MainWindow : Window
 
     private enum NavigationRoute
     {
-        Batch, Articles, BatchArchive, Dashboard, PlanningCalendar, WhatIfPlanning, WorkTimeCalendar, ProductionOrders, ManufacturingControl,
+        Batch, Articles, BatchArchive, Dashboard, PlanningCalendar, OnCallCalendar, WhatIfPlanning, WorkTimeCalendar, ProductionOrders, ManufacturingControl,
         ProductionActual, ShiftHandover, Analytics, Employees, Workstations, Absences, UserAdmin, Settings
     }
 

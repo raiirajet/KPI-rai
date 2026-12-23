@@ -217,6 +217,7 @@
                         <Button x:Name="PlanningGroupHeader" Content="ÜBERSICHT &amp; PLANUNG" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="TogglePlanningGroup_Click" Margin="0,3" />
                         <Button x:Name="DashboardButton" Tag="&#xE80F;" Content="Dashboard" ToolTip="Dashboard" CommandParameter="#60A5FA" Style="{StaticResource NavButtonStyle}" Click="ShowDashboard_Click" />
                         <Button x:Name="PlanningCalendarButton" Tag="&#xE787;" Content="Planung" ToolTip="Planung · Tag, Woche und Monat" CommandParameter="#A78BFA" Style="{StaticResource NavButtonStyle}" Click="ShowPlanningCalendar_Click" />
+                        <Button x:Name="OnCallCalendarButton" Tag="&#xE823;" Content="Pikett-Kalender" ToolTip="Pikett-Kalender" CommandParameter="#F472B6" Style="{StaticResource NavButtonStyle}" Click="ShowOnCallCalendar_Click" />
                         <Button x:Name="WhatIfPlanningButton" Tag="&#xE9D9;" Content="What-if-Simulation" ToolTip="Personalengpässe simulieren" CommandParameter="#8B5CF6" Style="{StaticResource NavButtonStyle}" Click="ShowWhatIfPlanning_Click" />
                         <Button x:Name="WorkTimeCalendarButton" Tag="&#xE823;" Content="Arbeitszeit / Betrieb" ToolTip="Arbeitszeit / Betrieb" CommandParameter="#22D3EE" Style="{StaticResource NavButtonStyle}" Click="ShowWorkTimeCalendar_Click" />
 

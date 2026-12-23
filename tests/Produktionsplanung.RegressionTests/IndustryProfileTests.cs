@@ -629,4 +629,67 @@ internal static partial class Program
             "Production profile must not get hospital/office rule warnings");
     }
 
+    private static void OnCallCalendarMonthGapsAndFairness()
+    {
+        // Dezember 2026: 1.12. ist Dienstag, Raster startet Montag 30.11.
+        var today = new DateTime(2026, 12, 23);
+        Check(OnCallCalendar.GridStart(2026, 12) == new DateTime(2026, 11, 30),
+            "On-call grid must start on the Monday of the first week");
+        var entries = new List<OnCallEntry>
+        {
+            new(1, 1, "Anna A", new DateTime(2026, 12, 23), "Pikett Nacht",
+                new TimeSpan(22, 0, 0), new TimeSpan(7, 0, 0), "Station A"),
+            new(2, 1, "Anna A", new DateTime(2026, 12, 24), "Pikett Nacht",
+                new TimeSpan(22, 0, 0), new TimeSpan(7, 0, 0), "Station A"),
+            new(3, 2, "Beat B", new DateTime(2026, 12, 25), "Bereitschaft",
+                new TimeSpan(18, 0, 0), new TimeSpan(6, 0, 0), "Station A")
+        };
+        var coverage = OnCallCalendar.CoverageByDate(new[]
+        {
+            new IndustryRuleAssignment(1, "Anna A", today, new TimeSpan(7, 0, 0),
+                new TimeSpan(15, 0, 0), "Frühdienst", 1, "Station"),
+            new IndustryRuleAssignment(2, "Beat B", today, new TimeSpan(14, 0, 0),
+                new TimeSpan(22, 0, 0), "Spätdienst", 1, "Station"),
+            new IndustryRuleAssignment(3, "Cora C", today, new TimeSpan(22, 0, 0),
+                new TimeSpan(7, 0, 0), "Nachtdienst", 1, "Station"),
+            new IndustryRuleAssignment(1, "Anna A", today, new TimeSpan(22, 0, 0),
+                new TimeSpan(7, 0, 0), "Pikett Nacht", 1, "Station")
+        });
+        var days = OnCallCalendar.BuildMonth(2026, 12, today, entries, coverage);
+        Check(days.Count == 42, "On-call month must render 6 weeks");
+        Check(days.Count(x => x.IsInMonth) == 31, "December must show 31 in-month days");
+        var todayCell = days.Single(x => x.IsToday);
+        Check(todayCell.Date == today && !todayCell.HasGap && todayCell.Entries.Count == 1,
+            "Today cell must be highlighted and carry its on-call entry");
+        Check(todayCell.Coverage == new DayShiftCoverage(1, 1, 1),
+            "Early/late/night coverage must exclude on-call shifts");
+        Check(OnCallCalendar.GapDates(days).Count == 28,
+            "Days without on-call in December must be gaps (31 - 3 covered)");
+        Check(days.Where(x => !x.IsInMonth).All(x => !x.HasGap),
+            "Out-of-month days must never count as gaps");
+
+        var fairness = OnCallCalendar.CountPerPerson(entries, 2026, 12,
+            new[] { (1, "Anna A"), (2, "Beat B"), (3, "Cora C") });
+        Check(fairness[0].EmployeeName == "Anna A" && fairness[0].Count == 2 &&
+              fairness[1].Count == 1 && fairness[2].Count == 0,
+            "Fairness count must sort desc and include people with zero on-call duties");
+
+        Check(OnCallCalendar.ClassifyShift("Frühdienst", new TimeSpan(14, 0, 0)) == "Früh" &&
+              OnCallCalendar.ClassifyShift(null, new TimeSpan(6, 0, 0)) == "Früh" &&
+              OnCallCalendar.ClassifyShift(null, new TimeSpan(14, 0, 0)) == "Spät" &&
+              OnCallCalendar.ClassifyShift(null, new TimeSpan(23, 0, 0)) == "Nacht" &&
+              OnCallCalendar.ClassifyShift("Pikett Nacht", new TimeSpan(22, 0, 0)) == "Pikett",
+            "Shift classification must prefer names and fall back to start time");
+
+        // Ruhezeit: Pikett bis 24.12. 07:00, Frühdienst 24.12. 14:00 = 7 h -> Warnung.
+        var rest = OnCallCalendar.RestWarningsAfterOnCall(entries, new[]
+        {
+            new IndustryRuleAssignment(1, "Anna A", new DateTime(2026, 12, 24),
+                new TimeSpan(14, 0, 0), new TimeSpan(22, 0, 0), "Spätdienst", 1, "Station"),
+            new IndustryRuleAssignment(2, "Beat B", new DateTime(2026, 12, 27),
+                new TimeSpan(7, 0, 0), new TimeSpan(15, 0, 0), "Frühdienst", 1, "Station")
+        });
+        Check(rest.Count == 1 && rest[0].Contains("Anna A"),
+            "Rest below 11 h after on-call must warn exactly once");
+    }
 }

@@ -103,7 +103,8 @@ internal static partial class Program
             ("Conflict center grouping, severity filter and root filter", DashboardIssueGroupingAndRootFilter),
             ("Dashboard expandable metric buttons toggle panel details", DashboardMetricButtonsToggleDetails),
             ("Industry profile switch is lossless and setup flag distinguishes new installs", IndustryProfileSwitchAndSetup),
-            ("Industry rules warn on minimum staffing, on-call, rest time and homeoffice", IndustryRulesWarnings)
+            ("Industry rules warn on minimum staffing, on-call, rest time and homeoffice", IndustryRulesWarnings),
+            ("On-call calendar month, gaps, fairness and rest warnings", OnCallCalendarMonthGapsAndFairness)
         };
         var failed = 0;
         var failedNames = new List<string>();
