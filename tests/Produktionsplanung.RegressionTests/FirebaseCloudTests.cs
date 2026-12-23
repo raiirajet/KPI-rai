@@ -205,7 +205,7 @@ internal static partial class Program
         using var fresh=new AppDbContext(freshPath);fresh.Database.EnsureCreated();DatabaseSchemaUpdater.Apply(fresh);
         var legacyFresh=Clone(1);foreach(var r in legacyFresh){r.Data.Remove("Type");r.Data.Remove("ParentWorkstationId");}
         FirebaseCloudStorage.Apply(fresh,legacyFresh,false);
-        Check(fresh.Workstations.AsNoTracking().All(w=>w.Type=="Arbeitsplatz"&&w.ParentWorkstationId is null),"Legacy payload into empty database did not use defaults");
+        Check(fresh.Workstations.AsNoTracking().All(w=>w.Type=="Arbeitsplatz"&&w.ParentWorkstationId==null),"Legacy payload into empty database did not use defaults");
 
         Check(WorkstationHierarchy.FindCycleBreakIds(new Dictionary<int,int?>{{1,1},{2,3},{3,2},{4,99},{5,null}}).OrderBy(x=>x).SequenceEqual(new[]{1,2}),"Cycle break detection missed self/cycle or flagged orphan");
     }
