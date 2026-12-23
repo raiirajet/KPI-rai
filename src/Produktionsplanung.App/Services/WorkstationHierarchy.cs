@@ -344,15 +344,34 @@ public static class WorkstationHierarchy
             return node;
         }
 
+        static void CollectIds(WorkstationStaffingNode node, HashSet<int> ids)
+        {
+            if (!ids.Add(node.WorkstationId))
+                return;
+            foreach (var child in node.Children)
+                CollectIds(child, ids);
+        }
+
         var roots = new List<WorkstationStaffingNode>();
-        var visitedRoots = new HashSet<int>();
+        // Alle bereits als Knoten gebauten Arbeitsplätze (Wurzeln und
+        // Nachfahren), damit Unterebenen nicht zusätzlich als eigene
+        // Wurzel erscheinen.
+        var visitedAll = new HashSet<int>();
         foreach (var root in sorted.Where(IsRoot))
-            if (visitedRoots.Add(root.Id))
-                roots.Add(Build(root, new HashSet<int> { root.Id }, root, new HashSet<int>()));
+            if (!visitedAll.Contains(root.Id))
+            {
+                var node = Build(root, new HashSet<int> { root.Id }, root, new HashSet<int>());
+                CollectIds(node, visitedAll);
+                roots.Add(node);
+            }
         // Reiner Zyklus ohne Wurzel: nichts verlieren, Rest als Wurzeln zeigen.
         foreach (var rest in sorted)
-            if (visitedRoots.Add(rest.Id))
-                roots.Add(Build(rest, new HashSet<int> { rest.Id }, rest, new HashSet<int>()));
+            if (!visitedAll.Contains(rest.Id))
+            {
+                var node = Build(rest, new HashSet<int> { rest.Id }, rest, new HashSet<int>());
+                CollectIds(node, visitedAll);
+                roots.Add(node);
+            }
         return roots;
     }
 
