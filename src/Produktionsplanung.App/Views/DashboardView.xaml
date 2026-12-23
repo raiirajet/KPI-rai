@@ -337,7 +337,7 @@
                 </Grid.ColumnDefinitions>
                 <Border Style="{StaticResource SectionCardStyle}">
                     <StackPanel>
-                        <TextBlock Text="Arbeitsplatzstatus heute" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
+                        <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Status heute: {0}}" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
                         <Grid>
                             <DataGrid x:Name="WorkstationStatusGrid" ItemsSource="{Binding WorkstationStatuses}" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="220" MaxHeight="340">
                                 <DataGrid.Columns>
@@ -372,7 +372,7 @@
                                     </Style>
                                 </Border.Style>
                                 <StackPanel>
-                                    <TextBlock Text="Keine Arbeitsplatzdaten für heute." Style="{StaticResource CardTitleTextStyle}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="Keine Daten für heute." Style="{StaticResource CardTitleTextStyle}" HorizontalAlignment="Center" />
                                     <TextBlock Text="Sobald Läufe geplant sind, erscheint hier deren Status." Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" TextAlignment="Center" />
                                 </StackPanel>
                             </Border>
@@ -425,6 +425,38 @@
                     </StackPanel>
                 </Border>
             </Grid>
+
+            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung heute: {0} (oberste Ebene, inkl. Unterebenen)}" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <TextBlock Text="Eingeplante Mitarbeiter je Station, Linie oder Team inklusive aller Zimmer, Betten, Maschinen und Arbeitsplätze darunter. Unterbesetzung steht oben." Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,10" TextWrapping="Wrap" />
+                    <DataGrid x:Name="RootStaffingGrid" ItemsSource="{Binding RootStaffing}" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="120" MaxHeight="320">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Oberste Ebene" Binding="{Binding RootName}" Width="1.4*" />
+                            <DataGridTextColumn Header="Typ" Binding="{Binding RootType}" Width="110" />
+                            <DataGridTextColumn Header="Einträge" Binding="{Binding WorkstationCount}" Width="70" />
+                            <DataGridTextColumn Header="Eingeplant" Binding="{Binding PlannedStaff}" Width="85" />
+                            <DataGridTextColumn Header="Min" Binding="{Binding MinimumStaff}" Width="55" />
+                            <DataGridTextColumn Header="Opt" Binding="{Binding OptimalStaff}" Width="55" />
+                            <DataGridTemplateColumn Header="Status" Width="140">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border x:Name="RootStatusChip" Style="{StaticResource StatusChipStyle}" HorizontalAlignment="Left">
+                                            <TextBlock x:Name="RootStatusText" Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource MutedTextBrush}" />
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding StatusText}" Value="OK"><Setter TargetName="RootStatusChip" Property="Background" Value="{StaticResource SuccessSoftBrush}"/><Setter TargetName="RootStatusChip" Property="BorderBrush" Value="{StaticResource SuccessBorderBrush}"/><Setter TargetName="RootStatusText" Property="Text" Value="✓ OK"/><Setter TargetName="RootStatusText" Property="Foreground" Value="{StaticResource SuccessBrush}"/></DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusText}" Value="Unterbesetzt"><Setter TargetName="RootStatusChip" Property="Background" Value="{StaticResource DangerSoftBrush}"/><Setter TargetName="RootStatusChip" Property="BorderBrush" Value="{StaticResource DangerBorderBrush}"/><Setter TargetName="RootStatusText" Property="Text" Value="⚠ Unterbesetzt"/><Setter TargetName="RootStatusText" Property="Foreground" Value="{StaticResource DangerBrush}"/></DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusText}" Value="Knapp besetzt"><Setter TargetName="RootStatusChip" Property="Background" Value="{StaticResource WarningSoftBrush}"/><Setter TargetName="RootStatusChip" Property="BorderBrush" Value="{StaticResource WarningBorderBrush}"/><Setter TargetName="RootStatusText" Property="Text" Value="Knapp besetzt"/><Setter TargetName="RootStatusText" Property="Foreground" Value="{StaticResource WarningBrush}"/></DataTrigger>
+                                            <DataTrigger Binding="{Binding StatusText}" Value="Überbesetzt"><Setter TargetName="RootStatusChip" Property="Background" Value="{StaticResource InfoSoftBrush}"/><Setter TargetName="RootStatusChip" Property="BorderBrush" Value="{StaticResource InfoBorderBrush}"/><Setter TargetName="RootStatusText" Property="Text" Value="Überbesetzt"/><Setter TargetName="RootStatusText" Property="Foreground" Value="{StaticResource InfoBrush}"/></DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -142,4 +142,87 @@ internal static partial class Program
         Check(second.TotalCreated == 0 && second.HierarchiesLinked == 0,
             "Template hierarchy linking must be idempotent");
     }
+
+    private static void WorkstationRootStaffingAggregation()
+    {
+        // Aggregation je oberster Ebene: Mitarbeiter über den Teilbaum zählen
+        // (Person nur einmal), Bedarf ohne Doppelzählung der Station.
+        var station = new Workstation
+        {
+            Id = 1, Name = "Station A", Type = "Station",
+            MinimumStaff = 4, OptimalStaff = 6, MaximumStaff = 8
+        };
+        var room = new Workstation
+        {
+            Id = 2, Name = "Zimmer 101", Type = "Zimmer", ParentWorkstationId = 1,
+            MinimumStaff = 1, OptimalStaff = 1, MaximumStaff = 2
+        };
+        var bed = new Workstation
+        {
+            Id = 3, Name = "Bett 101.1", Type = "Bett", ParentWorkstationId = 2,
+            MinimumStaff = 0, OptimalStaff = 1, MaximumStaff = 1
+        };
+        var line = new Workstation
+        {
+            Id = 4, Name = "Linie 1", Type = "Linie",
+            MinimumStaff = 0, OptimalStaff = 0, MaximumStaff = 0
+        };
+        var machine = new Workstation
+        {
+            Id = 5, Name = "Maschine 1", Type = "Maschine", ParentWorkstationId = 4,
+            MinimumStaff = 2, OptimalStaff = 3, MaximumStaff = 4
+        };
+        var all = new List<Workstation> { bed, machine, room, line, station };
+
+        // Person 10 ist an Zimmer und Bett geplant (zählt einmal für die
+        // Station), Person 11 an der Station, Person 12 an der Maschine.
+        var assignments = new[]
+        {
+            (WorkstationId: 2, EmployeeId: 10),
+            (WorkstationId: 3, EmployeeId: 10),
+            (WorkstationId: 1, EmployeeId: 11),
+            (WorkstationId: 5, EmployeeId: 12)
+        };
+        var aggregates = WorkstationHierarchy.AggregateRootStaffing(all, assignments);
+        Check(aggregates.Count == 2, "Aggregation must produce one row per root workstation");
+
+        var stationRow = aggregates.Single(x => x.RootWorkstationId == 1);
+        Check(stationRow.WorkstationCount == 3,
+            "Station subtree must contain station, room and bed");
+        Check(stationRow.PlannedStaff == 2,
+            "Employee planned at room and bed must count once for the station");
+        Check(stationRow.MinimumStaff == 4,
+            "Station minimum must not double count room/bed minimums");
+        Check(stationRow.OptimalStaff == 6,
+            "Station optimal must stay the station value when it exceeds child sums");
+        Check(stationRow.StatusText == "Unterbesetzt" && stationRow.IsUnderstaffed,
+            "Station with 2 of 4 minimum staff must be understaffed");
+
+        var lineRow = aggregates.Single(x => x.RootWorkstationId == 4);
+        Check(lineRow.MinimumStaff == 2 && lineRow.OptimalStaff == 3,
+            "Root without own demand must inherit summed child demand");
+        Check(lineRow.PlannedStaff == 1 && lineRow.StatusText == "Unterbesetzt",
+            "Line with 1 of 2 minimum staff must be understaffed");
+
+        // Genug Personal an Unterebenen hebt die oberste Ebene auf OK.
+        var full = WorkstationHierarchy.AggregateRootStaffing(all, new[]
+        {
+            (WorkstationId: 2, EmployeeId: 10),
+            (WorkstationId: 3, EmployeeId: 11),
+            (WorkstationId: 1, EmployeeId: 12),
+            (WorkstationId: 1, EmployeeId: 13),
+            (WorkstationId: 1, EmployeeId: 14),
+            (WorkstationId: 1, EmployeeId: 15)
+        });
+        Check(full.Single(x => x.RootWorkstationId == 1).StatusText == "OK",
+            "Station at optimal staffing must be OK");
+
+        var lookup = WorkstationHierarchy.BuildPathLookup(all);
+        Check(lookup[3] == "Station A / Zimmer 101 / Bett 101.1",
+            "Path lookup must contain the full hierarchy path");
+        Check(lookup[1] == "Station A",
+            "Path lookup for a root must be just its name");
+        Check(WorkstationHierarchy.PathOrName(lookup, 999, "Fallback") == "Fallback",
+            "Path lookup must fall back to the plain name for unknown ids");
+    }
 }

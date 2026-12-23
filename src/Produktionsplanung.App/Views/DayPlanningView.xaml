@@ -176,8 +176,8 @@
 
                     <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="18" Margin="0,0,0,16">
                         <StackPanel>
-                            <TextBlock Text="Besetzung je Arbeitsplatz und Schicht" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,4" />
-                            <TextBlock Text="Bewertet werden tatsächlich geplante Arbeitsplatz-/Schicht-Kombinationen; die Auftragsabdeckung oben zeigt den konkreten Personalbedarf." Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,10" />
+                            <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung: {0} je Schicht}" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,4" />
+                            <TextBlock Text="Unterebenen stehen eingerückt unter ihrem übergeordneten Eintrag (z. B. Zimmer unter Station, Maschine unter Linie). Bewertet werden tatsächlich geplante Kombinationen mit Schicht." Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,10" />
                             <DataGrid ItemsSource="{Binding Staffing}" AutoGenerateColumns="False" IsReadOnly="True"
                                       CanUserAddRows="False" HeadersVisibility="Column" MinHeight="150" MaxHeight="240">
                                 <DataGrid.Columns>
@@ -236,7 +236,7 @@
                         <TextBlock Text="Mitarbeiter einer Schicht und einem Arbeitsplatz zuordnen." Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,20" />
                         <TextBlock Text="Mitarbeiter" FontWeight="SemiBold" Margin="0,0,0,5" />
                         <ComboBox ItemsSource="{Binding Employees}" SelectedItem="{Binding SelectedEmployee, Mode=TwoWay}" DisplayMemberPath="DisplayName" Height="38" Margin="0,0,0,14" />
-                        <TextBlock Text="Arbeitsplatz" FontWeight="SemiBold" Margin="0,0,0,5" />
+                        <TextBlock Text="{Binding WorkplacesLabel}" FontWeight="SemiBold" Margin="0,0,0,5" />
                         <ComboBox ItemsSource="{Binding Workstations}" SelectedItem="{Binding SelectedWorkstation, Mode=TwoWay}" DisplayMemberPath="Name" Height="38" Margin="0,0,0,6" />
                         <TextBlock Text="{Binding WorkstationSkillRequirementText}" Foreground="{StaticResource PrimaryDarkBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
                         <TextBlock Text="Schicht" FontWeight="SemiBold" Margin="0,0,0,5" />

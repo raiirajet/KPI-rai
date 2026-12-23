@@ -31,7 +31,7 @@
                     <ComboBox ItemsSource="{Binding FilterOptions}" SelectedItem="{Binding SelectedFilter}" />
                 </StackPanel>
                 <StackPanel Grid.Column="2">
-                    <TextBlock Text="Arbeitsplatz" Style="{StaticResource FieldLabelTextStyle}" />
+                    <TextBlock Text="{Binding WorkplacesLabel}" Style="{StaticResource FieldLabelTextStyle}" />
                     <ComboBox ItemsSource="{Binding FilterWorkstationOptions}"
                               SelectedItem="{Binding SelectedFilterWorkstation}"
                               DisplayMemberPath="DisplayText" />
@@ -126,7 +126,7 @@
                             </StackPanel>
                         </Grid>
 
-                        <TextBlock Text="Arbeitsplatz" Style="{StaticResource FieldLabelTextStyle}" />
+                        <TextBlock Text="{Binding WorkplacesLabel}" Style="{StaticResource FieldLabelTextStyle}" />
                         <ComboBox ItemsSource="{Binding WorkstationOptions}" SelectedItem="{Binding SelectedWorkstation}"
                                   DisplayMemberPath="DisplayText" Margin="0,0,0,12" />
 

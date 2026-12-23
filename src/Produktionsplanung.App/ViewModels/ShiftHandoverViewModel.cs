@@ -34,6 +34,9 @@ public partial class ShiftHandoverViewModel : ObservableObject
     [ObservableProperty] private string resolution = string.Empty;
     [ObservableProperty] private string statusMessage = string.Empty;
 
+    /// <summary>Profil-Begriff für Arbeitsplätze, z. B. „Stationen &amp; Zimmer“.</summary>
+    public string WorkplacesLabel => IndustryProfiles.Current.WorkplacesLabel;
+
     public bool CanAcknowledge => SelectedHandover is { Status: "Offen" };
     public bool CanResolve => SelectedHandover is not null && SelectedHandover.Status != "Erledigt";
 
@@ -122,7 +125,8 @@ public partial class ShiftHandoverViewModel : ObservableObject
     {
         using var db = new AppDbContext();
         var shifts = db.Shifts.AsNoTracking().OrderBy(x => x.StartTime).ThenBy(x => x.Name).ToList();
-        var workstations = db.Workstations.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name).ToList();
+        var activeWorkstations = db.Workstations.AsNoTracking().Where(x => x.IsActive).ToList();
+        var workstations = WorkstationHierarchy.SortTree(activeWorkstations);
         var orders = db.ProductionOrders.AsNoTracking()
             .OrderByDescending(x => x.PlannedDate)
             .ThenBy(x => x.OrderNumber)
@@ -142,7 +146,8 @@ public partial class ShiftHandoverViewModel : ObservableObject
         FilterWorkstationOptions.Add(new HandoverLookupOption(null, "Alle Arbeitsplätze"));
         foreach (var workstation in workstations)
         {
-            var option = new HandoverLookupOption(workstation.Id, workstation.Name);
+            // Pfad statt nur Name, damit gleichnamige Zimmer/Betten unterscheidbar sind.
+            var option = new HandoverLookupOption(workstation.Id, workstation.HierarchyPath);
             WorkstationOptions.Add(option);
             FilterWorkstationOptions.Add(option);
         }
@@ -170,9 +175,14 @@ public partial class ShiftHandoverViewModel : ObservableObject
         if (SelectedFilterShift?.Id is int shiftId)
             items = items.Where(x => x.FromShiftId == shiftId || x.ToShiftId == shiftId);
 
+        IReadOnlyDictionary<int, string> pathLookup;
+        using (var db = new AppDbContext())
+            pathLookup = WorkstationHierarchy.BuildPathLookup(
+                db.Workstations.AsNoTracking().ToList());
+
         Handovers.Clear();
         foreach (var item in items)
-            Handovers.Add(ShiftHandoverRow.From(item));
+            Handovers.Add(ShiftHandoverRow.From(item, pathLookup));
 
         SelectedHandover = selectId.HasValue
             ? Handovers.FirstOrDefault(x => x.Id == selectId.Value)
@@ -199,7 +209,8 @@ public sealed class ShiftHandoverRow
     public string? Resolution { get; init; }
     public string? ResolutionText { get; init; }
 
-    public static ShiftHandoverRow From(ShiftHandover item) => new()
+    public static ShiftHandoverRow From(
+        ShiftHandover item, IReadOnlyDictionary<int, string>? pathLookup = null) => new()
     {
         Id = item.Id,
         HandoverDate = item.HandoverDate,
@@ -210,7 +221,10 @@ public sealed class ShiftHandoverRow
         CreatedBy = item.CreatedBy,
         CreatedAtLocal = item.CreatedAtUtc.ToLocalTime(),
         ShiftText = $"{item.FromShift?.Name ?? "Ohne Schicht"} → {item.ToShift?.Name ?? "Ohne Schicht"}",
-        WorkstationText = item.Workstation?.Name ?? "Kein Arbeitsplatz",
+        WorkstationText = item.WorkstationId is int workstationId && pathLookup is not null
+            ? WorkstationHierarchy.PathOrName(
+                pathLookup, workstationId, item.Workstation?.Name ?? "Kein Arbeitsplatz")
+            : item.Workstation?.Name ?? "Kein Arbeitsplatz",
         ProductionOrderText = item.ProductionOrder?.OrderNumber ?? "Kein Produktionsauftrag",
         AcknowledgementText = item.AcknowledgedAtUtc.HasValue
             ? $"Bestätigt von {item.AcknowledgedBy} · {item.AcknowledgedAtUtc.Value.ToLocalTime():dd.MM.yyyy HH:mm}"

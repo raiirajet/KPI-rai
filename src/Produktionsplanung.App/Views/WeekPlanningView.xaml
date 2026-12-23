@@ -122,7 +122,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,16,0">
                         <StackPanel>
-                            <TextBlock Text="Besetzung je Tag, Arbeitsplatz und Schicht" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
+                            <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung je Tag: {0} und Schicht}" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
                             <DataGrid ItemsSource="{Binding StaffingRows}" AutoGenerateColumns="False" IsReadOnly="True"
                                       CanUserAddRows="False" HeadersVisibility="Column" MinHeight="240" MaxHeight="360">
                                 <DataGrid.Columns>

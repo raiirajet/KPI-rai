@@ -151,6 +151,96 @@ public static class WorkstationHierarchy
         return false;
     }
 
+
+    /// <summary>
+    /// Pfad je Arbeitsplatz-Id für Anzeigen ausserhalb der Arbeitsplatzliste
+    /// (Planung, Dashboard, Übergabe). Oberste Ebene = nur der Name, darunter
+    /// der volle Pfad, damit gleichnamige Zimmer/Betten unterscheidbar sind.
+    /// </summary>
+    public static IReadOnlyDictionary<int, string> BuildPathLookup(
+        IReadOnlyCollection<Workstation> workstations)
+    {
+        Annotate(workstations);
+        return workstations
+            .GroupBy(x => x.Id)
+            .ToDictionary(x => x.Key, x => x.First().HierarchyPath);
+    }
+
+    /// <summary>Pfad aus einem Lookup, mit Namens-Fallback für unbekannte Ids.</summary>
+    public static string PathOrName(
+        IReadOnlyDictionary<int, string> pathLookup, int workstationId, string fallbackName)
+        => pathLookup.TryGetValue(workstationId, out var path) && !string.IsNullOrWhiteSpace(path)
+            ? path
+            : fallbackName;
+
+    /// <summary>
+    /// Besetzung je oberster Ebene (Station, Linie, Team …): Eingeplante
+    /// Mitarbeiter werden über den ganzen Teilbaum gezählt (jede Person je
+    /// oberster Ebene nur einmal, auch wenn sie an zwei Unterebenen geplant
+    /// ist). Der Bedarf ist das Maximum aus dem eigenen Wert der obersten
+    /// Ebene und der Summe der Unterebenen – so zählt eine Station mit
+    /// eigener Mindestbesetzung nicht doppelt zu ihren Zimmern, und eine
+    /// oberste Ebene ohne eigenen Wert erbt den Bedarf ihrer Kinder.
+    /// </summary>
+    public static List<WorkstationRootStaffing> AggregateRootStaffing(
+        IReadOnlyCollection<Workstation> workstations,
+        IEnumerable<(int WorkstationId, int EmployeeId)> assignments)
+    {
+        var sorted = SortTree(workstations);
+        var byId = sorted.GroupBy(x => x.Id).ToDictionary(x => x.Key, x => x.First());
+        var plannedByWorkstation = assignments
+            .GroupBy(x => x.WorkstationId)
+            .ToDictionary(x => x.Key, x => x.Select(y => y.EmployeeId).ToHashSet());
+
+        var result = new List<WorkstationRootStaffing>();
+        // Oberste Ebene wie in SortTree: kein Elternteil, fehlender
+        // Elternteil oder zyklischer Verweis (nichts darf verschwinden).
+        foreach (var root in sorted.Where(x =>
+                     x.ParentWorkstationId is not int parentId ||
+                     parentId == x.Id ||
+                     !byId.ContainsKey(parentId) ||
+                     WouldCreateCycle(workstations, x.Id, parentId)))
+        {
+            var descendantIds = GetDescendantIds(workstations, root.Id);
+            var subtreeIds = descendantIds.Append(root.Id).ToList();
+            var descendants = descendantIds
+                .Where(byId.ContainsKey)
+                .Select(id => byId[id])
+                .ToList();
+
+            var plannedEmployees = new HashSet<int>();
+            foreach (var id in subtreeIds)
+                if (plannedByWorkstation.TryGetValue(id, out var employees))
+                    plannedEmployees.UnionWith(employees);
+
+            var minimum = Math.Max(root.MinimumStaff, descendants.Sum(x => x.MinimumStaff));
+            var optimal = Math.Max(root.OptimalStaff, descendants.Sum(x => x.OptimalStaff));
+            var maximum = Math.Max(root.MaximumStaff, descendants.Sum(x => x.MaximumStaff));
+            var planned = plannedEmployees.Count;
+            var status = planned < minimum
+                ? "Unterbesetzt"
+                : planned < optimal
+                    ? "Knapp besetzt"
+                    : maximum > 0 && planned > maximum
+                        ? "Überbesetzt"
+                        : "OK";
+
+            result.Add(new WorkstationRootStaffing
+            {
+                RootWorkstationId = root.Id,
+                RootName = root.Name,
+                RootType = root.Type,
+                WorkstationCount = subtreeIds.Count,
+                PlannedStaff = planned,
+                MinimumStaff = minimum,
+                OptimalStaff = optimal,
+                MaximumStaff = maximum,
+                StatusText = status
+            });
+        }
+        return result;
+    }
+
     /// <summary>
     /// Prüft eine Eltern-Auswahl und liefert eine verständliche deutsche
     /// Fehlermeldung oder null, wenn die Auswahl gültig ist.
@@ -170,4 +260,23 @@ public static class WorkstationHierarchy
                    "Bitte einen anderen übergeordneten Arbeitsplatz wählen.";
         return null;
     }
+}
+
+/// <summary>Aggregierte Besetzung einer obersten Hierarchie-Ebene inkl. aller Unterebenen.</summary>
+public sealed class WorkstationRootStaffing
+{
+    public int RootWorkstationId { get; init; }
+    public string RootName { get; init; } = string.Empty;
+    public string RootType { get; init; } = string.Empty;
+
+    /// <summary>Anzahl Arbeitsplätze im Teilbaum inkl. oberster Ebene.</summary>
+    public int WorkstationCount { get; init; }
+
+    /// <summary>Unterschiedliche eingeplante Mitarbeiter im Teilbaum.</summary>
+    public int PlannedStaff { get; init; }
+    public int MinimumStaff { get; init; }
+    public int OptimalStaff { get; init; }
+    public int MaximumStaff { get; init; }
+    public string StatusText { get; init; } = string.Empty;
+    public bool IsUnderstaffed => StatusText == "Unterbesetzt";
 }

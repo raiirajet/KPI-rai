@@ -95,7 +95,8 @@ internal static partial class Program
             ("Updates require HTTPS and SHA256", UpdateRequiresHttpsAndHash),
             ("Runtime license pause preserves editors and recovers", RuntimeLicensePausePreservesWindow),
             ("Industry profiles default to Produktion and templates are idempotent", IndustryProfileCatalogAndTemplates),
-            ("Workstation hierarchy paths, cycle guard and template linking", WorkstationHierarchyRules)
+            ("Workstation hierarchy paths, cycle guard and template linking", WorkstationHierarchyRules),
+            ("Workstation root staffing aggregation for dashboard", WorkstationRootStaffingAggregation)
         };
         var failed = 0;
         foreach (var test in tests)

@@ -14,6 +14,12 @@ public partial class DashboardViewModel : ObservableObject
     public ObservableCollection<DashboardOrderRow> TodayOrders { get; } = new();
     public ObservableCollection<DashboardWorkstationRow> WorkstationStatuses { get; } = new();
 
+    /// <summary>Besetzung je oberster Hierarchie-Ebene (Station/Linie/Team) inkl. Unterebenen.</summary>
+    public ObservableCollection<DashboardRootStaffingRow> RootStaffing { get; } = new();
+
+    /// <summary>Profil-Begriff für Arbeitsplätze, z. B. „Stationen &amp; Zimmer“.</summary>
+    public string WorkplacesLabel => IndustryProfiles.Current.WorkplacesLabel;
+
     [ObservableProperty] private int activeEmployees;
     [ObservableProperty] private int availableEmployees;
     [ObservableProperty] private int plannedEmployees;
@@ -89,10 +95,13 @@ public partial class DashboardViewModel : ObservableObject
             ? 100
             : (int)Math.Round(coveredStaff * 100.0 / requiredStaff, MidpointRounding.AwayFromZero);
 
+        var pathLookup = WorkstationHierarchy.BuildPathLookup(
+            db.Workstations.AsNoTracking().ToList());
         UpdateBackupStatus();
-        BuildIssues(db, today, activeEmployeeIds, absentEmployeeIds, coverage, runSlots);
-        BuildOrders(runSlots, coverage);
+        BuildIssues(db, today, activeEmployeeIds, absentEmployeeIds, coverage, runSlots, pathLookup);
+        BuildOrders(runSlots, coverage, pathLookup);
         BuildWorkstationStatuses(db, runSlots, coverage);
+        BuildRootStaffing(db, today);
 
         OpenProblems = Issues.Count;
         LastUpdatedText = $"Aktualisiert: {DateTime.Now:HH:mm}";
@@ -122,7 +131,8 @@ public partial class DashboardViewModel : ObservableObject
         List<int> activeEmployeeIds,
         List<int> absentEmployeeIds,
         List<ProductionOrderCoverageRow> coverage,
-        List<ProductionRunSlot> runSlots)
+        List<ProductionRunSlot> runSlots,
+        IReadOnlyDictionary<int, string> pathLookup)
     {
         Issues.Clear();
 
@@ -164,7 +174,7 @@ public partial class DashboardViewModel : ObservableObject
                 {
                     Severity = "Rot",
                     Title = "Abwesender Mitarbeiter eingeplant",
-                    Message = $"{assignment.Employee.LastName}, {assignment.Employee.FirstName} ist auf {assignment.Workstation.Name} / {assignment.Shift?.Name ?? "Individuell"} eingeplant.",
+                    Message = $"{assignment.Employee.LastName}, {assignment.Employee.FirstName} ist auf {WorkstationHierarchy.PathOrName(pathLookup, assignment.WorkstationId, assignment.Workstation.Name)} / {assignment.Shift?.Name ?? "Individuell"} eingeplant.",
                     Route = "DayPlanning",
                     Date = today
                 });
@@ -177,7 +187,7 @@ public partial class DashboardViewModel : ObservableObject
                 {
                     Severity = "Rot",
                     Title = $"Qualifikation fehlt · {assignment.Employee.LastName}, {assignment.Employee.FirstName}",
-                    Message = $"{assignment.Workstation.Name}: {skill.Message}",
+                    Message = $"{WorkstationHierarchy.PathOrName(pathLookup, assignment.WorkstationId, assignment.Workstation.Name)}: {skill.Message}",
                     Route = "DayPlanning",
                     Date = today
                 });
@@ -189,7 +199,7 @@ public partial class DashboardViewModel : ObservableObject
                 Issues.Add(new DashboardIssue
                 {
                     Severity = "Rot",
-                    Title = $"Schicht nicht freigegeben · {assignment.Workstation.Name}",
+                    Title = $"Schicht nicht freigegeben · {WorkstationHierarchy.PathOrName(pathLookup, assignment.WorkstationId, assignment.Workstation.Name)}",
                     Message = $"{assignment.Employee.LastName}, {assignment.Employee.FirstName}: {assignment.Shift?.Name ?? "Individuell"} ist für diesen Arbeitsplatz/Tag nicht freigegeben.",
                     Route = "DayPlanning",
                     Date = today
@@ -253,14 +263,16 @@ public partial class DashboardViewModel : ObservableObject
             {
                 Severity = "Rot",
                 Title = $"Kritische Schichtübergabe · {handover.Subject}",
-                Message = $"{handover.Workstation?.Name ?? "Ohne Arbeitsplatz"} · {handover.FromShift?.Name ?? "Ohne Schicht"} → {handover.ToShift?.Name ?? "Ohne Schicht"} · {handover.HandoverDate:dd.MM.yyyy}",
+                Message = $"{(handover.WorkstationId is int handoverWorkstationId ? WorkstationHierarchy.PathOrName(pathLookup, handoverWorkstationId, handover.Workstation?.Name ?? "Ohne Arbeitsplatz") : "Ohne Arbeitsplatz")} · {handover.FromShift?.Name ?? "Ohne Schicht"} → {handover.ToShift?.Name ?? "Ohne Schicht"} · {handover.HandoverDate:dd.MM.yyyy}",
                 Route = "ShiftHandover",
                 EntityId = handover.Id
             });
         }
     }
 
-    private void BuildOrders(List<ProductionRunSlot> runSlots, List<ProductionOrderCoverageRow> coverage)
+    private void BuildOrders(
+        List<ProductionRunSlot> runSlots, List<ProductionOrderCoverageRow> coverage,
+        IReadOnlyDictionary<int, string> pathLookup)
     {
         TodayOrders.Clear();
         var coverageBySlot = coverage
@@ -275,7 +287,8 @@ public partial class DashboardViewModel : ObservableObject
             {
                 OrderNumber = order.OrderNumber,
                 Product = order.Product,
-                WorkstationName = order.Workstation.Name,
+                WorkstationName = WorkstationHierarchy.PathOrName(
+                    pathLookup, order.WorkstationId, order.Workstation.Name),
                 ShiftName = slot.Shift.Name,
                 RunText = $"{slot.SequenceNumber}/{Math.Max(1, order.PlannedShiftCount)}",
                 Priority = order.Priority,
@@ -299,10 +312,10 @@ public partial class DashboardViewModel : ObservableObject
         var coverageBySlot = coverage
             .Where(x => x.RunSlotId > 0)
             .ToDictionary(x => x.RunSlotId);
-        var workstations = db.Workstations.AsNoTracking()
+        var activeWorkstations = db.Workstations.AsNoTracking()
             .Where(x => x.IsActive)
-            .OrderBy(x => x.Name)
             .ToList();
+        var workstations = WorkstationHierarchy.SortTree(activeWorkstations);
 
         foreach (var workstation in workstations)
         {
@@ -328,12 +341,49 @@ public partial class DashboardViewModel : ObservableObject
 
             WorkstationStatuses.Add(new DashboardWorkstationRow
             {
-                WorkstationName = workstation.Name,
+                WorkstationName = workstation.IndentedName,
                 Area = workstation.Area,
                 OrderCount = workstationSlots.Count,
                 OpenOrderCount = openSlots.Count,
                 CoverageText = openSlots.Count == 0 ? "—" : $"{planned}/{required}",
                 StatusText = status
+            });
+        }
+    }
+    private void BuildRootStaffing(AppDbContext db, DateTime today)
+    {
+        RootStaffing.Clear();
+        var activeWorkstations = db.Workstations.AsNoTracking()
+            .Where(x => x.IsActive)
+            .ToList();
+        var todayAssignments = db.PlanningAssignments.AsNoTracking()
+            .Where(x => x.Date.Date == today)
+            .Select(x => new { x.WorkstationId, x.EmployeeId })
+            .ToList()
+            .Select(x => (x.WorkstationId, x.EmployeeId));
+
+        var aggregates = WorkstationHierarchy.AggregateRootStaffing(
+            activeWorkstations, todayAssignments);
+        foreach (var aggregate in aggregates
+                     .OrderBy(x => x.StatusText switch
+                     {
+                         "Unterbesetzt" => 0,
+                         "Knapp besetzt" => 1,
+                         "Überbesetzt" => 2,
+                         _ => 3
+                     })
+                     .ThenBy(x => x.RootName, StringComparer.CurrentCultureIgnoreCase))
+        {
+            RootStaffing.Add(new DashboardRootStaffingRow
+            {
+                RootName = aggregate.RootName,
+                RootType = aggregate.RootType,
+                WorkstationCount = aggregate.WorkstationCount,
+                PlannedStaff = aggregate.PlannedStaff,
+                MinimumStaff = aggregate.MinimumStaff,
+                OptimalStaff = aggregate.OptimalStaff,
+                CoverageText = $"{aggregate.PlannedStaff}/{aggregate.MinimumStaff}",
+                StatusText = aggregate.StatusText
             });
         }
     }
@@ -368,6 +418,18 @@ public class DashboardWorkstationRow
     public string Area { get; set; } = string.Empty;
     public int OrderCount { get; set; }
     public int OpenOrderCount { get; set; }
+    public string CoverageText { get; set; } = string.Empty;
+    public string StatusText { get; set; } = string.Empty;
+}
+
+public class DashboardRootStaffingRow
+{
+    public string RootName { get; set; } = string.Empty;
+    public string RootType { get; set; } = string.Empty;
+    public int WorkstationCount { get; set; }
+    public int PlannedStaff { get; set; }
+    public int MinimumStaff { get; set; }
+    public int OptimalStaff { get; set; }
     public string CoverageText { get; set; } = string.Empty;
     public string StatusText { get; set; } = string.Empty;
 }

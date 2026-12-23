@@ -35,6 +35,9 @@ public partial class DayPlanningViewModel : ObservableObject
 
     public string SelectedDateText => SelectedDate.ToString("dddd, dd.MM.yyyy");
 
+    /// <summary>Profil-Begriff für Arbeitsplätze, z. B. „Stationen &amp; Zimmer“.</summary>
+    public string WorkplacesLabel => IndustryProfiles.Current.WorkplacesLabel;
+
     partial void OnSelectedDateChanged(DateTime value)
     {
         OnPropertyChanged(nameof(SelectedDateText));
@@ -206,11 +209,18 @@ public partial class DayPlanningViewModel : ObservableObject
         }
 
         Workstations.Clear();
-        foreach (var workstation in db.Workstations.AsNoTracking()
-                     .Where(x => x.IsActive)
-                     .OrderBy(x => x.Name))
+        // Baum-Reihenfolge (Kinder unter Eltern); Auswahl zeigt den Pfad,
+        // damit gleichnamige Zimmer/Betten/Maschinen unterscheidbar sind.
+        var activeWorkstations = db.Workstations.AsNoTracking()
+            .Where(x => x.IsActive)
+            .ToList();
+        foreach (var workstation in WorkstationHierarchy.SortTree(activeWorkstations))
         {
-            Workstations.Add(new WorkstationOption { Id = workstation.Id, Name = workstation.Name });
+            Workstations.Add(new WorkstationOption
+            {
+                Id = workstation.Id,
+                Name = workstation.HierarchyPath
+            });
         }
 
         SelectedEmployee = Employees.FirstOrDefault(x => x.Id == employeeId) ?? Employees.FirstOrDefault();
@@ -249,13 +259,20 @@ public partial class DayPlanningViewModel : ObservableObject
     private void LoadDay(int? selectId = null)
     {
         using var db = new AppDbContext();
+        // Pfade über alle Arbeitsplätze (auch inaktive Eltern), Baum-Position
+        // für die Sortierung der Zuweisungen.
+        var allWorkstations = db.Workstations.AsNoTracking().ToList();
+        var pathLookup = WorkstationHierarchy.BuildPathLookup(allWorkstations);
+        var treeOrder = WorkstationHierarchy.SortTree(allWorkstations)
+            .Select((workstation, index) => (workstation.Id, index))
+            .ToDictionary(x => x.Id, x => x.index);
         var list = db.PlanningAssignments.AsNoTracking()
             .Include(x => x.Employee)
             .Include(x => x.Workstation)
             .Include(x => x.Shift)
             .Where(x => x.Date.Date == SelectedDate.Date)
             .AsEnumerable()
-            .OrderBy(x => x.Workstation.Name)
+            .OrderBy(x => treeOrder.TryGetValue(x.WorkstationId, out var index) ? index : int.MaxValue)
             .ThenBy(x => x.StartTime)
             .ThenBy(x => x.Employee.LastName)
             .ToList();
@@ -271,15 +288,16 @@ public partial class DayPlanningViewModel : ObservableObject
                 ShiftId = assignment.ShiftId,
                 EmployeeName = $"{assignment.Employee.LastName}, {assignment.Employee.FirstName}",
                 Role = assignment.Employee.Role,
-                WorkstationName = assignment.Workstation.Name,
+                WorkstationName = WorkstationHierarchy.PathOrName(
+                    pathLookup, assignment.WorkstationId, assignment.Workstation.Name),
                 ShiftName = assignment.Shift?.Name ?? "Individuell",
                 TimeText = $"{assignment.StartTime:hh\\:mm}–{assignment.EndTime:hh\\:mm}",
                 Comment = assignment.Comment
             });
         }
 
-        BuildStaffing(list, db);
-        BuildAlerts(list, db);
+        BuildStaffing(list, db, pathLookup);
+        BuildAlerts(list, db, pathLookup);
         SelectedAssignment = selectId.HasValue ? Assignments.FirstOrDefault(x => x.Id == selectId) : null;
         if (SelectedAssignment is null)
             ResetEditor();
@@ -287,13 +305,15 @@ public partial class DayPlanningViewModel : ObservableObject
         RefreshSkillAlerts();
     }
 
-    private void BuildStaffing(List<PlanningAssignment> list, AppDbContext db)
+    private void BuildStaffing(
+        List<PlanningAssignment> list, AppDbContext db,
+        IReadOnlyDictionary<int, string> pathLookup)
     {
         Staffing.Clear();
-        var workstations = db.Workstations.AsNoTracking()
+        var activeWorkstations = db.Workstations.AsNoTracking()
             .Where(x => x.IsActive)
-            .OrderBy(x => x.Name)
             .ToList();
+        var workstations = WorkstationHierarchy.SortTree(activeWorkstations);
 
         foreach (var workstation in workstations)
         {
@@ -309,7 +329,9 @@ public partial class DayPlanningViewModel : ObservableObject
                 Staffing.Add(new StaffingRow
                 {
                     WorkstationId = workstation.Id,
-                    WorkstationName = workstation.Name,
+                    WorkstationName = workstation.IndentedName,
+                    WorkstationPath = WorkstationHierarchy.PathOrName(
+                        pathLookup, workstation.Id, workstation.Name),
                     ShiftName = shift.Name,
                     TimeText = $"{shift.StartTime:hh\\:mm}–{shift.EndTime:hh\\:mm}",
                     PlannedStaff = planned,
@@ -334,7 +356,9 @@ public partial class DayPlanningViewModel : ObservableObject
                 Staffing.Add(new StaffingRow
                 {
                     WorkstationId = workstation.Id,
-                    WorkstationName = workstation.Name,
+                    WorkstationName = workstation.IndentedName,
+                    WorkstationPath = WorkstationHierarchy.PathOrName(
+                        pathLookup, workstation.Id, workstation.Name),
                     ShiftName = group.First().Shift?.Name ?? "Individuell / nicht freigegeben",
                     TimeText = $"{group.Key.StartTime:hh\\:mm}–{group.Key.EndTime:hh\\:mm}",
                     PlannedStaff = planned,
@@ -347,7 +371,9 @@ public partial class DayPlanningViewModel : ObservableObject
         }
     }
 
-    private void BuildAlerts(List<PlanningAssignment> list, AppDbContext db)
+    private void BuildAlerts(
+        List<PlanningAssignment> list, AppDbContext db,
+        IReadOnlyDictionary<int, string> pathLookup)
     {
         Alerts.Clear();
         foreach (var row in Staffing)
@@ -356,13 +382,13 @@ public partial class DayPlanningViewModel : ObservableObject
                 Alerts.Add(new PlanningAlert
                 {
                     Severity = "Rot",
-                    Message = $"{row.WorkstationName} / {row.ShiftName} ist unterbesetzt: {row.PlannedStaff}/{row.MinimumStaff} Mindestbesetzung."
+                    Message = $"{row.WorkstationPath} / {row.ShiftName} ist unterbesetzt: {row.PlannedStaff}/{row.MinimumStaff} Mindestbesetzung."
                 });
             else if (row.PlannedStaff > row.MaximumStaff)
                 Alerts.Add(new PlanningAlert
                 {
                     Severity = "Gelb",
-                    Message = $"{row.WorkstationName} / {row.ShiftName} ist überbesetzt: {row.PlannedStaff}/{row.MaximumStaff}."
+                    Message = $"{row.WorkstationPath} / {row.ShiftName} ist überbesetzt: {row.PlannedStaff}/{row.MaximumStaff}."
                 });
         }
 
@@ -402,7 +428,7 @@ public partial class DayPlanningViewModel : ObservableObject
                 Alerts.Add(new PlanningAlert
                 {
                     Severity = "Rot",
-                    Message = $"{assignment.Workstation.Name} / {assignment.Shift?.Name ?? "Individuell"} ist an diesem Tag nicht freigegeben."
+                    Message = $"{WorkstationHierarchy.PathOrName(pathLookup, assignment.WorkstationId, assignment.Workstation.Name)} / {assignment.Shift?.Name ?? "Individuell"} ist an diesem Tag nicht freigegeben."
                 });
             }
         }
@@ -469,7 +495,12 @@ public class DayAssignmentRow
 public class StaffingRow
 {
     public int WorkstationId { get; set; }
+
+    /// <summary>Eingerückter Name für die Baum-Anzeige in der Liste.</summary>
     public string WorkstationName { get; set; } = string.Empty;
+
+    /// <summary>Voller Hierarchie-Pfad für Hinweise/Meldungen.</summary>
+    public string WorkstationPath { get; set; } = string.Empty;
     public string ShiftName { get; set; } = string.Empty;
     public string TimeText { get; set; } = string.Empty;
     public int PlannedStaff { get; set; }
