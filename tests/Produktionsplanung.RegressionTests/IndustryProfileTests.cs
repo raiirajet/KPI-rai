@@ -321,4 +321,112 @@ internal static partial class Program
             "Planning problem filters must default to off");
     }
 
+    private static void DashboardStaffingTreeVisibility()
+    {
+        // Station A ist selbst OK (4/4), aber Zimmer 101 ist unterbesetzt:
+        // die Station muss im „Nur Probleme“-Filter als Eltern sichtbar
+        // bleiben und standardmässig aufgeklappt sein.
+        var station = new Workstation
+        {
+            Id = 1, Name = "Station A", Type = "Station",
+            MinimumStaff = 4, OptimalStaff = 4, MaximumStaff = 8
+        };
+        var room = new Workstation
+        {
+            Id = 2, Name = "Zimmer 101", Type = "Zimmer", ParentWorkstationId = 1,
+            MinimumStaff = 2, OptimalStaff = 2, MaximumStaff = 3
+        };
+        var bed = new Workstation
+        {
+            Id = 3, Name = "Bett 101.1", Type = "Bett", ParentWorkstationId = 2,
+            MinimumStaff = 0, OptimalStaff = 0, MaximumStaff = 1
+        };
+        var quietStation = new Workstation
+        {
+            Id = 4, Name = "Station B", Type = "Station",
+            MinimumStaff = 1, OptimalStaff = 1, MaximumStaff = 2
+        };
+        var quietRoom = new Workstation
+        {
+            Id = 5, Name = "Zimmer 201", Type = "Zimmer", ParentWorkstationId = 4,
+            MinimumStaff = 1, OptimalStaff = 1, MaximumStaff = 2
+        };
+        var all = new List<Workstation> { bed, quietRoom, room, quietStation, station };
+
+        // 4 Personen an der Station (OK), keine im Zimmer (unterbesetzt),
+        // 1 Person im ruhigen Zimmer (Station B OK).
+        var assignments = new[]
+        {
+            (WorkstationId: 1, EmployeeId: 10),
+            (WorkstationId: 1, EmployeeId: 11),
+            (WorkstationId: 1, EmployeeId: 12),
+            (WorkstationId: 1, EmployeeId: 13),
+            (WorkstationId: 5, EmployeeId: 14)
+        };
+        var production = new Dictionary<int, WorkstationProductionInfo>
+        {
+            [3] = new(1, 1, 0, 2, "Personal fehlt"),
+            [5] = new(1, 1, 1, 1, "Bereit")
+        };
+        var roots = WorkstationHierarchy.AggregateStaffingTree(all, assignments, production);
+        Check(roots.Count == 2, "Staffing tree must have one root per top-level workstation");
+
+        var stationNode = roots.Single(x => x.WorkstationId == 1);
+        var roomNode = stationNode.Children.Single();
+        var bedNode = roomNode.Children.Single();
+        Check(stationNode.StatusText == "OK" && stationNode.PlannedStaff == 4,
+            "Station with 4 of 4 planned must be OK at root level");
+        Check(roomNode.StatusText == "Unterbesetzt" && roomNode.Path == "Station A / Zimmer 101",
+            "Room without staff must be understaffed with full path");
+        Check(bedNode.Level == 2 && bedNode.Path == "Station A / Zimmer 101 / Bett 101.1",
+            "Bed node must carry level and full path");
+        Check(stationNode.HasProblemDescendant && roomNode.HasProblemDescendant,
+            "Parents of problem children must flag the descendant problem");
+        Check(stationNode.OrderCount == 1 && stationNode.ProductionStatusText == "Personal fehlt",
+            "Production info must aggregate to the root with worst status");
+        Check(bedNode.IsProblem,
+            "Production problem at a leaf must count as a staffing problem");
+
+        var quietNode = roots.Single(x => x.WorkstationId == 4);
+        Check(!quietNode.IsProblem && !quietNode.HasProblemDescendant,
+            "Fully staffed station must have no problem in its subtree");
+
+        // Sichtbarkeit: Eltern von Problemen bleiben, OK-Bereiche fallen weg.
+        Check(DashboardOverview.IsStaffingNodeVisible(stationNode, onlyProblems: true),
+            "OK parent of a problem child must stay visible in problem filter");
+        Check(!DashboardOverview.IsStaffingNodeVisible(quietNode, onlyProblems: true),
+            "OK root without problems must be hidden in problem filter");
+        Check(DashboardOverview.IsStaffingNodeVisible(quietNode, onlyProblems: false),
+            "Disabled problem filter must show every root");
+
+        // Standard-Aufklappzustand: Problem-Ebenen auf, OK-Ebenen zu, Blätter nie.
+        Check(DashboardOverview.ShouldExpandByDefault(stationNode),
+            "Root with problem descendant must expand by default");
+        Check(!DashboardOverview.ShouldExpandByDefault(quietNode),
+            "OK root must stay collapsed by default");
+        Check(!DashboardOverview.ShouldExpandByDefault(bedNode),
+            "Leaf nodes must never expand");
+
+        // Flache Anzeige: aufgeklappte Problem-Station zeigt Zimmer und Bett,
+        // ruhige Station ist im Filter weg; eingeklappt bleibt nur die Wurzel.
+        var expanded = DashboardOverview.FlattenStaffingTree(
+            roots, onlyProblems: true, DashboardOverview.ShouldExpandByDefault);
+        Check(expanded.Select(x => x.WorkstationId).SequenceEqual(new[] { 1, 2, 3 }),
+            "Problem filter must flatten to problem root with its children");
+        var collapsed = DashboardOverview.FlattenStaffingTree(
+            roots, onlyProblems: true, _ => false);
+        Check(collapsed.Select(x => x.WorkstationId).SequenceEqual(new[] { 1 }),
+            "Collapsed problem root must show only the root row");
+        var allRows = DashboardOverview.FlattenStaffingTree(
+            roots, onlyProblems: false, _ => true);
+        Check(allRows.Count == 5,
+            "Expand-all without filter must show every workstation once");
+
+        // Aufklapp-Overrides sind pro Nutzer persistierbar und leer im Standard.
+        var preferences = new UserUiPreferences();
+        Check(preferences.DashboardStaffingExpandedIds.Count == 0 &&
+              preferences.DashboardStaffingCollapsedIds.Count == 0,
+            "Staffing expansion overrides must default to empty");
+    }
+
 }

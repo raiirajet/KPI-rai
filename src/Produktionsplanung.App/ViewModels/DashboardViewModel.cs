@@ -12,14 +12,20 @@ public partial class DashboardViewModel : ObservableObject
 {
     public ObservableCollection<DashboardIssue> Issues { get; } = new();
     public ObservableCollection<DashboardOrderRow> TodayOrders { get; } = new();
-    public ObservableCollection<DashboardWorkstationRow> WorkstationStatuses { get; } = new();
 
-    /// <summary>Besetzung je oberster Hierarchie-Ebene (Station/Linie/Team) inkl. Unterebenen.</summary>
-    public ObservableCollection<DashboardRootStaffingRow> RootStaffing { get; } = new();
+    /// <summary>
+    /// Aufklappbare Besetzungsansicht (V5): eine Ansicht statt Oberste-Ebene-
+    /// Karte plus Arbeitsplatzstatus-Grid. <see cref="StaffingRoots"/> ist
+    /// der volle Baum für Kennzahlen, <see cref="VisibleStaffingRows"/> die
+    /// flache Anzeige nach Aufklapp-Zustand und „Nur Probleme“-Filter.
+    /// </summary>
+    public List<WorkstationStaffingNode> StaffingRoots { get; private set; } = new();
+    public ObservableCollection<DashboardStaffingRow> VisibleStaffingRows { get; } = new();
 
-    /// <summary>Anzeige-Listen nach „Nur Probleme“-Filter; die vollen Listen oben bleiben für Kennzahlen erhalten.</summary>
-    public ObservableCollection<DashboardRootStaffingRow> VisibleRootStaffing { get; } = new();
-    public ObservableCollection<DashboardWorkstationRow> VisibleWorkstationStatuses { get; } = new();
+    // Vom Nutzer geänderte Aufklapp-Zustände (pro Nutzer gespeichert);
+    // alles andere folgt dem Standard: Problem-Ebenen auf, OK-Ebenen zu.
+    private readonly HashSet<int> staffingExpandedOverrides = new();
+    private readonly HashSet<int> staffingCollapsedOverrides = new();
 
     /// <summary>Profil-Begriff für Arbeitsplätze, z. B. „Stationen &amp; Zimmer“.</summary>
     [ObservableProperty] private string workplacesLabel = IndustryProfiles.Current.WorkplacesLabel;
@@ -35,10 +41,9 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private bool onlyProblems = true;
     private bool onlyProblemsInitialized;
 
-    public bool ShowRootStaffingNoProblems =>
-        OnlyProblems && RootStaffing.Count > 0 && VisibleRootStaffing.Count == 0;
-    public bool ShowWorkstationNoProblems =>
-        OnlyProblems && WorkstationStatuses.Count > 0 && VisibleWorkstationStatuses.Count == 0;
+    public bool ShowStaffingNoProblems =>
+        OnlyProblems && StaffingRoots.Count > 0 && VisibleStaffingRows.Count == 0;
+    public bool ShowStaffingEmpty => StaffingRoots.Count == 0;
 
     [ObservableProperty] private int activeEmployees;
     [ObservableProperty] private int availableEmployees;
@@ -71,7 +76,12 @@ public partial class DashboardViewModel : ObservableObject
 
     public DashboardViewModel()
     {
-        OnlyProblems = AppSettingsService.LoadCurrentUserPreferences().DashboardOnlyProblems;
+        var preferences = AppSettingsService.LoadCurrentUserPreferences();
+        OnlyProblems = preferences.DashboardOnlyProblems;
+        foreach (var id in preferences.DashboardStaffingExpandedIds)
+            staffingExpandedOverrides.Add(id);
+        foreach (var id in preferences.DashboardStaffingCollapsedIds)
+            staffingCollapsedOverrides.Add(id);
         onlyProblemsInitialized = true;
         Load();
     }
@@ -87,20 +97,91 @@ public partial class DashboardViewModel : ObservableObject
                 preferences => preferences.DashboardOnlyProblems = value);
     }
 
-    private void ApplyProblemFilter()
+    private void ApplyProblemFilter() => RebuildVisibleStaffingRows();
+
+    private bool IsStaffingNodeExpanded(WorkstationStaffingNode node)
     {
-        VisibleRootStaffing.Clear();
-        foreach (var row in DashboardOverview.FilterProblems(
-                     RootStaffing, x => x.StatusText, OnlyProblems))
-            VisibleRootStaffing.Add(row);
+        if (staffingCollapsedOverrides.Contains(node.WorkstationId))
+            return false;
+        if (staffingExpandedOverrides.Contains(node.WorkstationId))
+            return true;
+        return DashboardOverview.ShouldExpandByDefault(node);
+    }
 
-        VisibleWorkstationStatuses.Clear();
-        foreach (var row in DashboardOverview.FilterProblems(
-                     WorkstationStatuses, x => x.StatusText, OnlyProblems))
-            VisibleWorkstationStatuses.Add(row);
+    private void RebuildVisibleStaffingRows()
+    {
+        VisibleStaffingRows.Clear();
+        foreach (var node in DashboardOverview.FlattenStaffingTree(
+                     StaffingRoots, OnlyProblems, IsStaffingNodeExpanded))
+        {
+            VisibleStaffingRows.Add(new DashboardStaffingRow(
+                node, IsStaffingNodeExpanded(node)));
+        }
 
-        OnPropertyChanged(nameof(ShowRootStaffingNoProblems));
-        OnPropertyChanged(nameof(ShowWorkstationNoProblems));
+        OnPropertyChanged(nameof(ShowStaffingNoProblems));
+        OnPropertyChanged(nameof(ShowStaffingEmpty));
+    }
+
+    private void SaveStaffingExpansionOverrides() =>
+        AppSettingsService.UpdateCurrentUserPreferences(preferences =>
+        {
+            preferences.DashboardStaffingExpandedIds =
+                staffingExpandedOverrides.OrderBy(x => x).ToList();
+            preferences.DashboardStaffingCollapsedIds =
+                staffingCollapsedOverrides.OrderBy(x => x).ToList();
+        });
+
+    [RelayCommand]
+    private void ToggleStaffingNode(DashboardStaffingRow? row)
+    {
+        if (row is null || !row.HasChildren)
+            return;
+        var id = row.WorkstationId;
+        if (row.IsExpanded)
+        {
+            staffingExpandedOverrides.Remove(id);
+            staffingCollapsedOverrides.Add(id);
+        }
+        else
+        {
+            staffingCollapsedOverrides.Remove(id);
+            staffingExpandedOverrides.Add(id);
+        }
+        SaveStaffingExpansionOverrides();
+        RebuildVisibleStaffingRows();
+    }
+
+    [RelayCommand]
+    private void ExpandAllStaffing() => SetAllStaffingExpanded(expanded: true);
+
+    [RelayCommand]
+    private void CollapseAllStaffing() => SetAllStaffingExpanded(expanded: false);
+
+    private void SetAllStaffingExpanded(bool expanded)
+    {
+        void Visit(WorkstationStaffingNode node)
+        {
+            if (node.HasChildren)
+            {
+                if (expanded)
+                {
+                    staffingCollapsedOverrides.Remove(node.WorkstationId);
+                    staffingExpandedOverrides.Add(node.WorkstationId);
+                }
+                else
+                {
+                    staffingExpandedOverrides.Remove(node.WorkstationId);
+                    staffingCollapsedOverrides.Add(node.WorkstationId);
+                }
+            }
+            foreach (var child in node.Children)
+                Visit(child);
+        }
+
+        foreach (var root in StaffingRoots)
+            Visit(root);
+        SaveStaffingExpansionOverrides();
+        RebuildVisibleStaffingRows();
     }
 
     [RelayCommand]
@@ -164,10 +245,32 @@ public partial class DashboardViewModel : ObservableObject
         var coverage = ProductionOrderCoverageService.Load(today, today);
         UnderstaffedOrders = coverage.Count(x => x.CoverageStatus == "Unterbesetzt");
 
-        // Besetzung je oberster Ebene einmal aggregieren: Grundlage für die
-        // Dashboard-Karte und – ausserhalb der Produktion – für die
-        // Besetzungs-Kachel (dort gibt es keine Auftragsabdeckung).
-        var rootAggregates = LoadRootAggregates(db, today);
+        // Besetzungs-Baum einmal aggregieren: Grundlage für die
+        // aufklappbare Besetzungsansicht und – ausserhalb der Produktion –
+        // für die Besetzungs-Kachel (dort gibt es keine Auftragsabdeckung).
+        // Produktions-Infos (Läufe/Abdeckung je Arbeitsplatz) fliessen nur
+        // im Produktionsprofil in die Knoten ein.
+        var productionInfo = ShowProductionModules
+            ? BuildProductionInfo(db, runSlots, coverage)
+            : null;
+        StaffingRoots = LoadStaffingTree(db, today, productionInfo)
+            .OrderBy(x => WorkstationHierarchy.StaffingStatusRank(x.StatusText))
+            .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        var rootAggregates = StaffingRoots
+            .Select(root => new WorkstationRootStaffing
+            {
+                RootWorkstationId = root.WorkstationId,
+                RootName = root.Name,
+                RootType = root.Type,
+                WorkstationCount = root.WorkstationCount,
+                PlannedStaff = root.PlannedStaff,
+                MinimumStaff = root.MinimumStaff,
+                OptimalStaff = root.OptimalStaff,
+                MaximumStaff = root.MaximumStaff,
+                StatusText = root.StatusText
+            })
+            .ToList();
         UnderstaffedRoots = rootAggregates.Count(x => x.IsUnderstaffed);
 
         if (ShowProductionModules)
@@ -192,16 +295,13 @@ public partial class DashboardViewModel : ObservableObject
         if (ShowProductionModules)
         {
             BuildOrders(runSlots, coverage, pathLookup);
-            BuildWorkstationStatuses(db, runSlots, coverage);
         }
         else
         {
             // Produktionslisten bleiben leer und ausgeblendet; die Daten
             // selbst werden nicht angefasst.
             TodayOrders.Clear();
-            WorkstationStatuses.Clear();
         }
-        BuildRootStaffing(rootAggregates);
 
         OpenProblems = Issues.Count;
         CriticalProblems = Issues.Count(x => x.Severity == "Rot");
@@ -422,21 +522,25 @@ public partial class DashboardViewModel : ObservableObject
         }
     }
 
-    private void BuildWorkstationStatuses(
+    /// <summary>
+    /// Produktions-Info je Arbeitsplatz (Läufe heute, Abdeckung, Lauf-Status)
+    /// wie früher im Arbeitsplatzstatus-Grid; fliesst in die Knoten der
+    /// Besetzungsansicht ein und wird dort je Teilbaum aggregiert.
+    /// </summary>
+    private static Dictionary<int, WorkstationProductionInfo> BuildProductionInfo(
         AppDbContext db,
         List<ProductionRunSlot> runSlots,
         List<ProductionOrderCoverageRow> coverage)
     {
-        WorkstationStatuses.Clear();
         var coverageBySlot = coverage
             .Where(x => x.RunSlotId > 0)
             .ToDictionary(x => x.RunSlotId);
         var activeWorkstations = db.Workstations.AsNoTracking()
             .Where(x => x.IsActive)
             .ToList();
-        var workstations = WorkstationHierarchy.SortTree(activeWorkstations);
 
-        foreach (var workstation in workstations)
+        var result = new Dictionary<int, WorkstationProductionInfo>();
+        foreach (var workstation in activeWorkstations)
         {
             var workstationSlots = runSlots.Where(x => x.ProductionOrder.WorkstationId == workstation.Id).ToList();
             var openSlots = workstationSlots.Where(x => x.ProductionOrder.Status != "Abgeschlossen").ToList();
@@ -458,18 +562,16 @@ public partial class DashboardViewModel : ObservableObject
                             ? "Abgeschlossen"
                             : "Kein Lauf";
 
-            WorkstationStatuses.Add(new DashboardWorkstationRow
-            {
-                WorkstationName = workstation.IndentedName,
-                Area = workstation.Area,
-                OrderCount = workstationSlots.Count,
-                OpenOrderCount = openSlots.Count,
-                CoverageText = openSlots.Count == 0 ? "—" : $"{planned}/{required}",
-                StatusText = status
-            });
+            result[workstation.Id] = new WorkstationProductionInfo(
+                workstationSlots.Count, openSlots.Count, planned, required, status);
         }
+        return result;
     }
-    private static List<WorkstationRootStaffing> LoadRootAggregates(AppDbContext db, DateTime today)
+
+    private static List<WorkstationStaffingNode> LoadStaffingTree(
+        AppDbContext db,
+        DateTime today,
+        IReadOnlyDictionary<int, WorkstationProductionInfo>? productionInfo)
     {
         var activeWorkstations = db.Workstations.AsNoTracking()
             .Where(x => x.IsActive)
@@ -480,35 +582,8 @@ public partial class DashboardViewModel : ObservableObject
             .ToList()
             .Select(x => (x.WorkstationId, x.EmployeeId));
 
-        return WorkstationHierarchy.AggregateRootStaffing(
-            activeWorkstations, todayAssignments);
-    }
-
-    private void BuildRootStaffing(List<WorkstationRootStaffing> aggregates)
-    {
-        RootStaffing.Clear();
-        foreach (var aggregate in aggregates
-                     .OrderBy(x => x.StatusText switch
-                     {
-                         "Unterbesetzt" => 0,
-                         "Knapp besetzt" => 1,
-                         "Überbesetzt" => 2,
-                         _ => 3
-                     })
-                     .ThenBy(x => x.RootName, StringComparer.CurrentCultureIgnoreCase))
-        {
-            RootStaffing.Add(new DashboardRootStaffingRow
-            {
-                RootName = aggregate.RootName,
-                RootType = aggregate.RootType,
-                WorkstationCount = aggregate.WorkstationCount,
-                PlannedStaff = aggregate.PlannedStaff,
-                MinimumStaff = aggregate.MinimumStaff,
-                OptimalStaff = aggregate.OptimalStaff,
-                CoverageText = $"{aggregate.PlannedStaff}/{aggregate.MinimumStaff}",
-                StatusText = aggregate.StatusText
-            });
-        }
+        return WorkstationHierarchy.AggregateStaffingTree(
+            activeWorkstations, todayAssignments, productionInfo);
     }
 }
 
@@ -535,24 +610,47 @@ public class DashboardOrderRow
     public string CoverageStatus { get; set; } = string.Empty;
 }
 
-public class DashboardWorkstationRow
+/// <summary>
+/// Anzeige-Zeile der aufklappbaren Besetzungsansicht (V5): ein Knoten des
+/// Besetzungs-Baums mit Aufklapp-Zustand und Einrückung je Ebene.
+/// </summary>
+public sealed class DashboardStaffingRow
 {
-    public string WorkstationName { get; set; } = string.Empty;
-    public string Area { get; set; } = string.Empty;
-    public int OrderCount { get; set; }
-    public int OpenOrderCount { get; set; }
-    public string CoverageText { get; set; } = string.Empty;
-    public string StatusText { get; set; } = string.Empty;
-}
+    public DashboardStaffingRow(WorkstationStaffingNode node, bool isExpanded)
+    {
+        Node = node;
+        IsExpanded = isExpanded;
+    }
 
-public class DashboardRootStaffingRow
-{
-    public string RootName { get; set; } = string.Empty;
-    public string RootType { get; set; } = string.Empty;
-    public int WorkstationCount { get; set; }
-    public int PlannedStaff { get; set; }
-    public int MinimumStaff { get; set; }
-    public int OptimalStaff { get; set; }
-    public string CoverageText { get; set; } = string.Empty;
-    public string StatusText { get; set; } = string.Empty;
+    public WorkstationStaffingNode Node { get; }
+    public bool IsExpanded { get; }
+
+    public int WorkstationId => Node.WorkstationId;
+    public string Name => Node.Name;
+    public string Type => Node.Type;
+    public string Area => Node.Area;
+    public string Path => Node.Path;
+    public int Level => Node.Level;
+    public bool HasChildren => Node.HasChildren;
+    public int WorkstationCount => Node.WorkstationCount;
+    public int PlannedStaff => Node.PlannedStaff;
+    public int MinimumStaff => Node.MinimumStaff;
+    public int OptimalStaff => Node.OptimalStaff;
+    public string StatusText => Node.StatusText;
+    public string CoverageText => $"{Node.PlannedStaff}/{Node.MinimumStaff}";
+
+    /// <summary>Läufe heute inkl. Unterebenen (nur Produktionsprofil sichtbar).</summary>
+    public int OrderCount => Node.OrderCount;
+    public string ProductionCoverageText => Node.OpenOrderCount == 0
+        ? "—"
+        : $"{Node.ProductionPlannedStaff}/{Node.ProductionRequiredStaff}";
+    public string ProductionStatusText => Node.ProductionStatusText;
+
+    /// <summary>Einrückung je Ebene in Pixeln für die Baum-Anzeige.</summary>
+    public double IndentWidth => Level * 22;
+
+    public string ToggleGlyph => !HasChildren ? string.Empty : IsExpanded ? "▾" : "▸";
+
+    /// <summary>Pfad nur unterhalb der obersten Ebene als Unterzeile zeigen.</summary>
+    public bool ShowPath => Level > 0 && !string.IsNullOrWhiteSpace(Path);
 }

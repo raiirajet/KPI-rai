@@ -97,7 +97,8 @@ internal static partial class Program
             ("Industry profiles default to Produktion and templates are idempotent", IndustryProfileCatalogAndTemplates),
             ("Workstation hierarchy paths, cycle guard and template linking", WorkstationHierarchyRules),
             ("Workstation root staffing aggregation for dashboard", WorkstationRootStaffingAggregation),
-            ("Dashboard traffic lights, problem filter and profile visibility", DashboardOverviewTrafficLightsAndProblemFilter)
+            ("Dashboard traffic lights, problem filter and profile visibility", DashboardOverviewTrafficLightsAndProblemFilter),
+            ("Dashboard expandable staffing tree, visibility and defaults", DashboardStaffingTreeVisibility)
         };
         var failed = 0;
         foreach (var test in tests)

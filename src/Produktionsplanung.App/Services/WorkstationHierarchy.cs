@@ -185,6 +185,37 @@ public static class WorkstationHierarchy
     public static List<WorkstationRootStaffing> AggregateRootStaffing(
         IReadOnlyCollection<Workstation> workstations,
         IEnumerable<(int WorkstationId, int EmployeeId)> assignments)
+        => AggregateStaffingTree(workstations, assignments)
+            .Select(root => new WorkstationRootStaffing
+            {
+                RootWorkstationId = root.WorkstationId,
+                RootName = root.Name,
+                RootType = root.Type,
+                WorkstationCount = root.WorkstationCount,
+                PlannedStaff = root.PlannedStaff,
+                MinimumStaff = root.MinimumStaff,
+                OptimalStaff = root.OptimalStaff,
+                MaximumStaff = root.MaximumStaff,
+                StatusText = root.StatusText
+            })
+            .ToList();
+
+    /// <summary>
+    /// Besetzung als aufklappbarer Baum (V5): Jeder Knoten aggregiert seinen
+    /// ganzen Teilbaum wie <see cref="AggregateRootStaffing"/> – eingeplante
+    /// Personen je Teilbaum nur einmal, Bedarf rekursiv als Maximum aus
+    /// eigenem Wert und Summe der Kinder-Bedarfe (keine Doppelzählung von
+    /// Station und Zimmer). Kinder sind nach Problem-Schwere, dann Name
+    /// sortiert, damit Probleme oben stehen. Produktions-Infos (Läufe,
+    /// Auftragsabdeckung, Lauf-Status aus dem früheren Arbeitsplatzstatus-
+    /// Grid) werden je Teilbaum summiert bzw. als schlechtester Status
+    /// übernommen; ohne Angaben bleibt der Lauf-Status „Kein Lauf“.
+    /// Zyklus-/Waisen-sicher wie <see cref="SortTree"/>.
+    /// </summary>
+    public static List<WorkstationStaffingNode> AggregateStaffingTree(
+        IReadOnlyCollection<Workstation> workstations,
+        IEnumerable<(int WorkstationId, int EmployeeId)> assignments,
+        IReadOnlyDictionary<int, WorkstationProductionInfo>? productionByWorkstation = null)
     {
         var sorted = SortTree(workstations);
         var byId = sorted.GroupBy(x => x.Id).ToDictionary(x => x.Key, x => x.First());
@@ -192,30 +223,34 @@ public static class WorkstationHierarchy
             .GroupBy(x => x.WorkstationId)
             .ToDictionary(x => x.Key, x => x.Select(y => y.EmployeeId).ToHashSet());
 
-        var result = new List<WorkstationRootStaffing>();
-        // Oberste Ebene wie in SortTree: kein Elternteil, fehlender
-        // Elternteil oder zyklischer Verweis (nichts darf verschwinden).
-        foreach (var root in sorted.Where(x =>
-                     x.ParentWorkstationId is not int parentId ||
-                     parentId == x.Id ||
-                     !byId.ContainsKey(parentId) ||
-                     WouldCreateCycle(workstations, x.Id, parentId)))
+        bool IsRoot(Workstation workstation) =>
+            workstation.ParentWorkstationId is not int parentId ||
+            parentId == workstation.Id ||
+            !byId.ContainsKey(parentId) ||
+            WouldCreateCycle(workstations, workstation.Id, parentId);
+
+        var children = sorted
+            .Where(x => !IsRoot(x))
+            .GroupBy(x => x.ParentWorkstationId!.Value)
+            .ToDictionary(x => x.Key, x => x.ToList());
+
+        WorkstationStaffingNode Build(Workstation workstation, HashSet<int> visited)
         {
-            var descendantIds = GetDescendantIds(workstations, root.Id);
-            var subtreeIds = descendantIds.Append(root.Id).ToList();
-            var descendants = descendantIds
-                .Where(byId.ContainsKey)
-                .Select(id => byId[id])
-                .ToList();
+            var childNodes = new List<WorkstationStaffingNode>();
+            if (children.TryGetValue(workstation.Id, out var kids))
+                foreach (var kid in kids)
+                    if (visited.Add(kid.Id))
+                        childNodes.Add(Build(kid, visited));
 
             var plannedEmployees = new HashSet<int>();
-            foreach (var id in subtreeIds)
-                if (plannedByWorkstation.TryGetValue(id, out var employees))
-                    plannedEmployees.UnionWith(employees);
+            if (plannedByWorkstation.TryGetValue(workstation.Id, out var ownEmployees))
+                plannedEmployees.UnionWith(ownEmployees);
+            foreach (var child in childNodes)
+                plannedEmployees.UnionWith(child.PlannedEmployeeIds);
 
-            var minimum = Math.Max(root.MinimumStaff, descendants.Sum(x => x.MinimumStaff));
-            var optimal = Math.Max(root.OptimalStaff, descendants.Sum(x => x.OptimalStaff));
-            var maximum = Math.Max(root.MaximumStaff, descendants.Sum(x => x.MaximumStaff));
+            var minimum = Math.Max(workstation.MinimumStaff, childNodes.Sum(x => x.MinimumStaff));
+            var optimal = Math.Max(workstation.OptimalStaff, childNodes.Sum(x => x.OptimalStaff));
+            var maximum = Math.Max(workstation.MaximumStaff, childNodes.Sum(x => x.MaximumStaff));
             var planned = plannedEmployees.Count;
             var status = planned < minimum
                 ? "Unterbesetzt"
@@ -225,20 +260,81 @@ public static class WorkstationHierarchy
                         ? "Überbesetzt"
                         : "OK";
 
-            result.Add(new WorkstationRootStaffing
+            var ownProduction = productionByWorkstation is not null &&
+                                productionByWorkstation.TryGetValue(workstation.Id, out var info)
+                ? info
+                : WorkstationProductionInfo.None;
+            var productionStatus = WorstProductionStatus(
+                ownProduction.StatusText,
+                childNodes.Select(x => x.ProductionStatusText));
+
+            var node = new WorkstationStaffingNode
             {
-                RootWorkstationId = root.Id,
-                RootName = root.Name,
-                RootType = root.Type,
-                WorkstationCount = subtreeIds.Count,
+                WorkstationId = workstation.Id,
+                Name = workstation.Name,
+                Type = workstation.Type,
+                Area = workstation.Area,
+                Path = workstation.HierarchyPath,
+                Level = workstation.HierarchyLevel,
+                WorkstationCount = 1 + childNodes.Sum(x => x.WorkstationCount),
                 PlannedStaff = planned,
                 MinimumStaff = minimum,
                 OptimalStaff = optimal,
                 MaximumStaff = maximum,
-                StatusText = status
-            });
+                StatusText = status,
+                OrderCount = ownProduction.OrderCount + childNodes.Sum(x => x.OrderCount),
+                OpenOrderCount = ownProduction.OpenOrderCount + childNodes.Sum(x => x.OpenOrderCount),
+                ProductionPlannedStaff = ownProduction.PlannedStaff +
+                    childNodes.Sum(x => x.ProductionPlannedStaff),
+                ProductionRequiredStaff = ownProduction.RequiredStaff +
+                    childNodes.Sum(x => x.ProductionRequiredStaff),
+                ProductionStatusText = productionStatus,
+                PlannedEmployeeIds = plannedEmployees,
+                Children = childNodes
+                    .OrderBy(x => StaffingStatusRank(x.StatusText))
+                    .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList()
+            };
+            node.HasProblemDescendant = node.Children.Any(
+                x => x.IsProblem || x.HasProblemDescendant);
+            return node;
         }
-        return result;
+
+        var roots = new List<WorkstationStaffingNode>();
+        var visitedRoots = new HashSet<int>();
+        foreach (var root in sorted.Where(IsRoot))
+            if (visitedRoots.Add(root.Id))
+                roots.Add(Build(root, new HashSet<int> { root.Id }));
+        // Reiner Zyklus ohne Wurzel: nichts verlieren, Rest als Wurzeln zeigen.
+        foreach (var rest in sorted)
+            if (visitedRoots.Add(rest.Id))
+                roots.Add(Build(rest, new HashSet<int> { rest.Id }));
+        return roots;
+    }
+
+    /// <summary>Sortier-Rang der Besetzungs-Status: Probleme zuerst.</summary>
+    public static int StaffingStatusRank(string? statusText) => statusText switch
+    {
+        "Unterbesetzt" => 0,
+        "Knapp besetzt" => 1,
+        "Überbesetzt" => 2,
+        _ => 3
+    };
+
+    private static string WorstProductionStatus(string own, IEnumerable<string> childStatuses)
+    {
+        static int Rank(string? status) => status switch
+        {
+            "Problem" => 0,
+            "Personal fehlt" => 1,
+            "Bereit" => 2,
+            "Abgeschlossen" => 3,
+            _ => 4
+        };
+
+        return childStatuses.Append(own)
+            .OrderBy(Rank)
+            .FirstOrDefault() ?? "Kein Lauf";
     }
 
     /// <summary>
@@ -279,4 +375,67 @@ public sealed class WorkstationRootStaffing
     public int MaximumStaff { get; init; }
     public string StatusText { get; init; } = string.Empty;
     public bool IsUnderstaffed => StatusText == "Unterbesetzt";
+}
+
+/// <summary>
+/// Produktions-Info eines einzelnen Arbeitsplatzes (Läufe heute), wie sie
+/// früher das Arbeitsplatzstatus-Grid im Dashboard gezeigt hat. Wird in
+/// der Besetzungsansicht (V5) je Teilbaum aggregiert.
+/// </summary>
+public sealed record WorkstationProductionInfo(
+    int OrderCount,
+    int OpenOrderCount,
+    int PlannedStaff,
+    int RequiredStaff,
+    string StatusText)
+{
+    public static readonly WorkstationProductionInfo None = new(0, 0, 0, 0, "Kein Lauf");
+}
+
+/// <summary>
+/// Knoten der aufklappbaren Besetzungsansicht (V5): aggregierte Besetzung
+/// des Teilbaums inkl. Kinder, Pfad und Produktions-Status.
+/// </summary>
+public sealed class WorkstationStaffingNode
+{
+    public int WorkstationId { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string Type { get; init; } = string.Empty;
+    public string Area { get; init; } = string.Empty;
+    public string Path { get; init; } = string.Empty;
+    public int Level { get; init; }
+
+    /// <summary>Anzahl Arbeitsplätze im Teilbaum inkl. diesem Knoten.</summary>
+    public int WorkstationCount { get; init; }
+
+    /// <summary>Unterschiedliche eingeplante Mitarbeiter im Teilbaum.</summary>
+    public int PlannedStaff { get; init; }
+    public int MinimumStaff { get; init; }
+    public int OptimalStaff { get; init; }
+    public int MaximumStaff { get; init; }
+    public string StatusText { get; init; } = string.Empty;
+
+    /// <summary>Läufe heute im Teilbaum (Produktion, inkl. Unterebenen).</summary>
+    public int OrderCount { get; init; }
+    public int OpenOrderCount { get; init; }
+    public int ProductionPlannedStaff { get; init; }
+    public int ProductionRequiredStaff { get; init; }
+    public string ProductionStatusText { get; init; } = "Kein Lauf";
+
+    /// <summary>Eingeplante Mitarbeiter des Teilbaums (für die Aggregation der Eltern).</summary>
+    public HashSet<int> PlannedEmployeeIds { get; init; } = new();
+
+    public List<WorkstationStaffingNode> Children { get; init; } = new();
+    public bool HasChildren => Children.Count > 0;
+
+    /// <summary>
+    /// Problem an diesem Knoten selbst: Besetzungs-Warnung oder
+    /// Produktions-Problem („Problem“/„Personal fehlt“).
+    /// </summary>
+    public bool IsProblem =>
+        DashboardOverview.IsStaffingProblem(StatusText) ||
+        DashboardOverview.IsStaffingProblem(ProductionStatusText);
+
+    /// <summary>Mindestens ein Nachfahre hat ein Problem (Eltern bleiben im Filter sichtbar).</summary>
+    public bool HasProblemDescendant { get; set; }
 }

@@ -97,6 +97,59 @@ public static class DashboardOverview
     }
 
     /// <summary>
+    /// Sichtbarkeit eines Knotens der aufklappbaren Besetzungsansicht (V5)
+    /// im „Nur Probleme“-Filter: Problem-Knoten bleiben sichtbar, und
+    /// Eltern von Problem-Kindern ebenfalls – sonst wäre das Problem
+    /// unter einer OK-Station nicht auffindbar. OK-Blätter fallen weg.
+    /// </summary>
+    public static bool IsStaffingNodeVisible(WorkstationStaffingNode node, bool onlyProblems)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return !onlyProblems || node.IsProblem || node.HasProblemDescendant;
+    }
+
+    /// <summary>
+    /// Standard-Aufklappzustand: Ebenen mit eigenem Problem oder Problem
+    /// darunter sind aufgeklappt, OK-Ebenen eingeklappt. Blätter klappen nie.
+    /// </summary>
+    public static bool ShouldExpandByDefault(WorkstationStaffingNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return node.HasChildren && (node.IsProblem || node.HasProblemDescendant);
+    }
+
+    /// <summary>
+    /// Flache Anzeige-Zeilen der Besetzungsansicht: Wurzeln in gegebener
+    /// Reihenfolge, Kinder nur unter aufgeklappten Eltern, alles durch den
+    /// „Nur Probleme“-Filter. <paramref name="isExpanded"/> entscheidet je
+    /// Knoten (Standard oder Nutzer-Override aus dem ViewModel).
+    /// </summary>
+    public static List<WorkstationStaffingNode> FlattenStaffingTree(
+        IEnumerable<WorkstationStaffingNode> roots,
+        bool onlyProblems,
+        Func<WorkstationStaffingNode, bool> isExpanded)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(isExpanded);
+        var result = new List<WorkstationStaffingNode>();
+
+        void Append(WorkstationStaffingNode node)
+        {
+            if (!IsStaffingNodeVisible(node, onlyProblems))
+                return;
+            result.Add(node);
+            if (!isExpanded(node))
+                return;
+            foreach (var child in node.Children)
+                Append(child);
+        }
+
+        foreach (var root in roots)
+            Append(root);
+        return result;
+    }
+
+    /// <summary>
     /// Produktionsinhalte des Dashboards (Chargen, Aufträge, Läufe,
     /// Produktions-Schnellzugriff) nur im Produktionsprofil zeigen.
     /// </summary>

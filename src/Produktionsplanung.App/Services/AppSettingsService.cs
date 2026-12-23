@@ -127,6 +127,12 @@ public sealed class UserUiPreferences
     public bool DashboardOnlyProblems { get; set; } = true;
     public bool DayPlanningOnlyProblems { get; set; }
     public bool WeekPlanningOnlyProblems { get; set; }
+
+    // Aufklapp-Overrides der Besetzungsansicht im Dashboard (V5): nur die
+    // vom Nutzer geänderten Knoten; alles andere folgt dem Standard
+    // (Problem-Ebenen auf, OK-Ebenen zu).
+    public List<int> DashboardStaffingExpandedIds { get; set; } = new();
+    public List<int> DashboardStaffingCollapsedIds { get; set; } = new();
     public int AppTourLastShownVersion { get; set; }
     public int AppTourCompletedVersion { get; set; }
 }
@@ -315,6 +321,8 @@ public static class AppSettingsService
         DashboardOnlyProblems = source.DashboardOnlyProblems,
         DayPlanningOnlyProblems = source.DayPlanningOnlyProblems,
         WeekPlanningOnlyProblems = source.WeekPlanningOnlyProblems,
+        DashboardStaffingExpandedIds = new List<int>(source.DashboardStaffingExpandedIds),
+        DashboardStaffingCollapsedIds = new List<int>(source.DashboardStaffingCollapsedIds),
         AppTourLastShownVersion = source.AppTourLastShownVersion,
         AppTourCompletedVersion = source.AppTourCompletedVersion
     };
@@ -388,5 +396,7 @@ public static class AppSettingsService
         preferences.CalendarSearchText ??= string.Empty;
         preferences.AppTourLastShownVersion = Math.Max(0, preferences.AppTourLastShownVersion);
         preferences.AppTourCompletedVersion = Math.Max(0, preferences.AppTourCompletedVersion);
+        preferences.DashboardStaffingExpandedIds ??= new List<int>();
+        preferences.DashboardStaffingCollapsedIds ??= new List<int>();
     }
 }
