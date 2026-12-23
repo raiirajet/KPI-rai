@@ -166,6 +166,34 @@ public static class WorkstationHierarchy
             .ToDictionary(x => x.Key, x => x.First().HierarchyPath);
     }
 
+    /// <summary>
+    /// Oberste Ebene (Station/Linie/Team) je Arbeitsplatz-Id, für die
+    /// Gruppierung der Konfliktzentrale und den Bereichsfilter der Planung
+    /// (V6). Arbeitsplätze mit fehlendem oder zyklischem Elternverweis sind
+    /// ihre eigene oberste Ebene, damit nichts verschwindet.
+    /// </summary>
+    public static IReadOnlyDictionary<int, WorkstationRootRef> BuildRootLookup(
+        IReadOnlyCollection<Workstation> workstations)
+    {
+        var byId = workstations
+            .GroupBy(x => x.Id)
+            .ToDictionary(x => x.Key, x => x.First());
+        var result = new Dictionary<int, WorkstationRootRef>();
+        foreach (var workstation in workstations)
+        {
+            var visited = new HashSet<int> { workstation.Id };
+            var current = workstation;
+            while (current.ParentWorkstationId is int parentId &&
+                   byId.TryGetValue(parentId, out var parent) &&
+                   visited.Add(parent.Id))
+            {
+                current = parent;
+            }
+            result[workstation.Id] = new WorkstationRootRef(current.Id, current.Name);
+        }
+        return result;
+    }
+
     /// <summary>Pfad aus einem Lookup, mit Namens-Fallback für unbekannte Ids.</summary>
     public static string PathOrName(
         IReadOnlyDictionary<int, string> pathLookup, int workstationId, string fallbackName)
@@ -439,3 +467,6 @@ public sealed class WorkstationStaffingNode
     /// <summary>Mindestens ein Nachfahre hat ein Problem (Eltern bleiben im Filter sichtbar).</summary>
     public bool HasProblemDescendant { get; set; }
 }
+
+/// <summary>Oberste Ebene eines Arbeitsplatzes (Id + Name) für Gruppierung/Filter (V6).</summary>
+public sealed record WorkstationRootRef(int RootWorkstationId, string RootName);

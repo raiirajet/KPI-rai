@@ -251,7 +251,10 @@ public partial class DashboardView : UserControl
 
     private void OpenIssue_Click(object sender, RoutedEventArgs e)
     {
-        if (HostWindow is null || (sender as FrameworkElement)?.DataContext is not DashboardIssue issue) return;
+        // V6: Der Öffnen-Button trägt den Hinweis im Tag (Zeile ist Gruppenkopf oder Eintrag).
+        var element = sender as FrameworkElement;
+        var issue = element?.Tag as DashboardIssue ?? element?.DataContext as DashboardIssue;
+        if (HostWindow is null || issue is null) return;
         if (issue.Route == "DayPlanning")
         {
             HostWindow.OpenDayPlanning(issue.Date ?? DateTime.Today);

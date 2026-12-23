@@ -11,6 +11,47 @@ namespace Produktionsplanung.App.ViewModels;
 public partial class DashboardViewModel : ObservableObject
 {
     public ObservableCollection<DashboardIssue> Issues { get; } = new();
+
+    /// <summary>
+    /// Konfliktzentrale (V6): Hinweise gruppiert nach oberster Ebene
+    /// (Station/Linie/Team, sonst „Allgemein“), kritisch zuerst.
+    /// <see cref="VisibleIssueRows"/> ist die flache Anzeige (Gruppenkopf
+    /// plus eingerückte Einträge) nach Schweregrad-Filter, Aufklapp-Zustand
+    /// und Top-Anzeige; <see cref="Issues"/> bleibt die volle Liste für
+    /// Zähler und Handlungsbedarf-Ampel.
+    /// </summary>
+    public ObservableCollection<DashboardIssueRow> VisibleIssueRows { get; } = new();
+    private List<DashboardIssueGroup<DashboardIssue>> issueGroups = new();
+    private readonly HashSet<string> issueExpandedOverrides = new();
+    private readonly HashSet<string> issueCollapsedOverrides = new();
+
+    [ObservableProperty] private string issueSeverityFilter = DashboardOverview.IssueFilterAll;
+    [ObservableProperty] private bool showAllIssueGroups;
+    [ObservableProperty] private int warningProblems;
+    [ObservableProperty] private string conflictCountText = string.Empty;
+
+    public bool IsIssueFilterAll
+    {
+        get => IssueSeverityFilter == DashboardOverview.IssueFilterAll;
+        set { if (value) IssueSeverityFilter = DashboardOverview.IssueFilterAll; }
+    }
+    public bool IsIssueFilterCritical
+    {
+        get => IssueSeverityFilter == DashboardOverview.IssueFilterCritical;
+        set { if (value) IssueSeverityFilter = DashboardOverview.IssueFilterCritical; }
+    }
+    public bool IsIssueFilterWarnings
+    {
+        get => IssueSeverityFilter == DashboardOverview.IssueFilterWarnings;
+        set { if (value) IssueSeverityFilter = DashboardOverview.IssueFilterWarnings; }
+    }
+
+    public bool ShowAllIssueGroupsButton =>
+        issueGroups.Count > DashboardOverview.DefaultVisibleIssueGroups;
+    public string ShowAllIssueGroupsText => ShowAllIssueGroups
+        ? "Weniger anzeigen"
+        : $"Alle anzeigen ({issueGroups.Count} Gruppen)";
+    public bool ShowIssueFilterEmpty => OpenProblems > 0 && issueGroups.Count == 0;
     public ObservableCollection<DashboardOrderRow> TodayOrders { get; } = new();
 
     /// <summary>
@@ -98,6 +139,72 @@ public partial class DashboardViewModel : ObservableObject
     }
 
     private void ApplyProblemFilter() => RebuildVisibleStaffingRows();
+
+    partial void OnIssueSeverityFilterChanged(string value)
+    {
+        ShowAllIssueGroups = false;
+        RebuildIssueRows();
+        OnPropertyChanged(nameof(IsIssueFilterAll));
+        OnPropertyChanged(nameof(IsIssueFilterCritical));
+        OnPropertyChanged(nameof(IsIssueFilterWarnings));
+    }
+
+    partial void OnShowAllIssueGroupsChanged(bool value) => RebuildIssueRows();
+
+    private bool IsIssueGroupExpanded(DashboardIssueGroup<DashboardIssue> group)
+    {
+        if (issueCollapsedOverrides.Contains(group.Key))
+            return false;
+        if (issueExpandedOverrides.Contains(group.Key))
+            return true;
+        // Standard: Gruppen mit kritischen Einträgen offen, reine
+        // Warnungs-Gruppen eingeklappt (Kopf mit Zähler bleibt sichtbar).
+        return group.HasCritical;
+    }
+
+    private void RebuildIssueRows()
+    {
+        issueGroups = DashboardOverview.GroupIssues(
+            Issues, x => x.Severity, x => x.GroupKey, x => x.GroupTitle,
+            IssueSeverityFilter);
+        VisibleIssueRows.Clear();
+        var visibleGroups = ShowAllIssueGroups
+            ? issueGroups
+            : issueGroups.Take(DashboardOverview.DefaultVisibleIssueGroups).ToList();
+        foreach (var group in visibleGroups)
+        {
+            var expanded = IsIssueGroupExpanded(group);
+            VisibleIssueRows.Add(DashboardIssueRow.Header(group, expanded));
+            if (!expanded)
+                continue;
+            foreach (var issue in group.Items)
+                VisibleIssueRows.Add(DashboardIssueRow.Entry(group.Key, issue));
+        }
+        OnPropertyChanged(nameof(ShowAllIssueGroupsButton));
+        OnPropertyChanged(nameof(ShowAllIssueGroupsText));
+        OnPropertyChanged(nameof(ShowIssueFilterEmpty));
+    }
+
+    [RelayCommand]
+    private void ToggleIssueGroup(DashboardIssueRow? row)
+    {
+        if (row is null || !row.IsHeader)
+            return;
+        if (row.IsExpanded)
+        {
+            issueExpandedOverrides.Remove(row.GroupKey);
+            issueCollapsedOverrides.Add(row.GroupKey);
+        }
+        else
+        {
+            issueCollapsedOverrides.Remove(row.GroupKey);
+            issueExpandedOverrides.Add(row.GroupKey);
+        }
+        RebuildIssueRows();
+    }
+
+    [RelayCommand]
+    private void ToggleShowAllIssueGroups() => ShowAllIssueGroups = !ShowAllIssueGroups;
 
     private bool IsStaffingNodeExpanded(WorkstationStaffingNode node)
     {
@@ -288,10 +395,11 @@ public partial class DashboardViewModel : ObservableObject
         CriticalHandovers = db.ShiftHandovers.Count(
             x => x.Status != "Erledigt" && x.Priority == "Kritisch");
 
-        var pathLookup = WorkstationHierarchy.BuildPathLookup(
-            db.Workstations.AsNoTracking().ToList());
+        var allWorkstations = db.Workstations.AsNoTracking().ToList();
+        var pathLookup = WorkstationHierarchy.BuildPathLookup(allWorkstations);
+        var rootLookup = WorkstationHierarchy.BuildRootLookup(allWorkstations);
         UpdateBackupStatus();
-        BuildIssues(db, today, activeEmployeeIds, absentEmployeeIds, coverage, runSlots, pathLookup);
+        BuildIssues(db, today, activeEmployeeIds, absentEmployeeIds, coverage, runSlots, pathLookup, rootLookup);
         if (ShowProductionModules)
         {
             BuildOrders(runSlots, coverage, pathLookup);
@@ -305,6 +413,10 @@ public partial class DashboardViewModel : ObservableObject
 
         OpenProblems = Issues.Count;
         CriticalProblems = Issues.Count(x => x.Severity == "Rot");
+        WarningProblems = OpenProblems - CriticalProblems;
+        ConflictCountText = $"{CriticalProblems} kritisch · {WarningProblems} Warnungen";
+        ShowAllIssueGroups = false;
+        RebuildIssueRows();
         CoverageSeverity = DashboardOverview.CoverageSeverity(PersonnelCoveragePercent);
         ProblemsSeverity = DashboardOverview.ProblemsSeverity(OpenProblems, CriticalProblems);
         AbsenceSeverity = DashboardOverview.AbsenceSeverity(AbsentEmployees, ActiveEmployees);
@@ -344,9 +456,18 @@ public partial class DashboardViewModel : ObservableObject
         List<int> absentEmployeeIds,
         List<ProductionOrderCoverageRow> coverage,
         List<ProductionRunSlot> runSlots,
-        IReadOnlyDictionary<int, string> pathLookup)
+        IReadOnlyDictionary<int, string> pathLookup,
+        IReadOnlyDictionary<int, WorkstationRootRef> rootLookup)
     {
         Issues.Clear();
+
+        // Gruppe der Konfliktzentrale = oberste Ebene des Arbeitsplatzes;
+        // ohne Arbeitsplatz „Allgemein“ (Standardwerte von DashboardIssue).
+        (string Key, string Title) GroupFor(int? workstationId) =>
+            workstationId is int id && rootLookup.TryGetValue(id, out var root)
+                ? ($"root:{root.RootWorkstationId}", root.RootName)
+                : (DashboardOverview.GeneralIssueGroupKey,
+                   DashboardOverview.GeneralIssueGroupTitle);
 
         if (BackupStatusSeverity != "OK")
         {
@@ -365,9 +486,12 @@ public partial class DashboardViewModel : ObservableObject
                      ? coverage.Where(x => x.CoverageStatus == "Unterbesetzt")
                      : Enumerable.Empty<ProductionOrderCoverageRow>())
         {
+            var coverageGroup = GroupFor(row.WorkstationId);
             Issues.Add(new DashboardIssue
             {
                 Severity = "Rot",
+                GroupKey = coverageGroup.Key,
+                GroupTitle = coverageGroup.Title,
                 Title = $"Personal fehlt · {row.OrderNumber} · {row.ShiftName}",
                 Message = $"{row.WorkstationName}: {row.PlannedStaff}/{row.RequiredStaff} Personen eingeplant ({Math.Abs(row.Difference)} fehlen), Produktionsschicht {row.SequenceNumber}.",
                 Route = "DayPlanning",
@@ -384,11 +508,14 @@ public partial class DashboardViewModel : ObservableObject
 
         foreach (var assignment in todayAssignments)
         {
+            var assignmentGroup = GroupFor(assignment.WorkstationId);
             if (absentEmployeeIds.Contains(assignment.EmployeeId))
             {
                 Issues.Add(new DashboardIssue
                 {
                     Severity = "Rot",
+                    GroupKey = assignmentGroup.Key,
+                    GroupTitle = assignmentGroup.Title,
                     Title = "Abwesender Mitarbeiter eingeplant",
                     Message = $"{assignment.Employee.LastName}, {assignment.Employee.FirstName} ist auf {WorkstationHierarchy.PathOrName(pathLookup, assignment.WorkstationId, assignment.Workstation.Name)} / {assignment.Shift?.Name ?? "Individuell"} eingeplant.",
                     Route = "DayPlanning",
@@ -402,6 +529,8 @@ public partial class DashboardViewModel : ObservableObject
                 Issues.Add(new DashboardIssue
                 {
                     Severity = "Rot",
+                    GroupKey = assignmentGroup.Key,
+                    GroupTitle = assignmentGroup.Title,
                     Title = $"Qualifikation fehlt · {assignment.Employee.LastName}, {assignment.Employee.FirstName}",
                     Message = $"{WorkstationHierarchy.PathOrName(pathLookup, assignment.WorkstationId, assignment.Workstation.Name)}: {skill.Message}",
                     Route = "DayPlanning",
@@ -415,6 +544,8 @@ public partial class DashboardViewModel : ObservableObject
                 Issues.Add(new DashboardIssue
                 {
                     Severity = "Rot",
+                    GroupKey = assignmentGroup.Key,
+                    GroupTitle = assignmentGroup.Title,
                     Title = $"Schicht nicht freigegeben · {WorkstationHierarchy.PathOrName(pathLookup, assignment.WorkstationId, assignment.Workstation.Name)}",
                     Message = $"{assignment.Employee.LastName}, {assignment.Employee.FirstName}: {assignment.Shift?.Name ?? "Individuell"} ist für diesen Arbeitsplatz/Tag nicht freigegeben.",
                     Route = "DayPlanning",
@@ -437,9 +568,12 @@ public partial class DashboardViewModel : ObservableObject
             foreach (var order in overdueOrders)
             {
                 var lastDate = order.RunSlots.Max(x => x.Date);
+                var overdueGroup = GroupFor(order.WorkstationId);
                 Issues.Add(new DashboardIssue
                 {
                     Severity = "Gelb",
+                    GroupKey = overdueGroup.Key,
+                    GroupTitle = overdueGroup.Title,
                     Title = $"Überfälliger Auftrag · {order.OrderNumber}",
                     Message = $"Letzte geplante Produktionsschicht war am {lastDate:dd.MM.yyyy}, aktueller Status: {order.Status}.",
                     Route = "ProductionOrders",
@@ -453,9 +587,12 @@ public partial class DashboardViewModel : ObservableObject
                          .DistinctBy(x => x.Id)
                          .OrderBy(x => x.OrderNumber))
             {
+                var problemGroup = GroupFor(order.WorkstationId);
                 Issues.Add(new DashboardIssue
                 {
                     Severity = "Rot",
+                    GroupKey = problemGroup.Key,
+                    GroupTitle = problemGroup.Title,
                     Title = $"Auftragsproblem · {order.OrderNumber}",
                     Message = string.IsNullOrWhiteSpace(order.Comment)
                         ? $"{order.Product} ist als Problem markiert."
@@ -478,9 +615,12 @@ public partial class DashboardViewModel : ObservableObject
 
         foreach (var handover in criticalHandovers)
         {
+            var handoverGroup = GroupFor(handover.WorkstationId);
             Issues.Add(new DashboardIssue
             {
                 Severity = "Rot",
+                GroupKey = handoverGroup.Key,
+                GroupTitle = handoverGroup.Title,
                 Title = $"Kritische Schichtübergabe · {handover.Subject}",
                 Message = $"{(handover.WorkstationId is int handoverWorkstationId ? WorkstationHierarchy.PathOrName(pathLookup, handoverWorkstationId, handover.Workstation?.Name ?? "Ohne Arbeitsplatz") : "Ohne Arbeitsplatz")} · {handover.FromShift?.Name ?? "Ohne Schicht"} → {handover.ToShift?.Name ?? "Ohne Schicht"} · {handover.HandoverDate:dd.MM.yyyy}",
                 Route = "ShiftHandover",
@@ -590,6 +730,10 @@ public partial class DashboardViewModel : ObservableObject
 public class DashboardIssue
 {
     public string Severity { get; set; } = string.Empty;
+
+    /// <summary>Gruppe der Konfliktzentrale (oberste Ebene oder „Allgemein“, V6).</summary>
+    public string GroupKey { get; set; } = DashboardOverview.GeneralIssueGroupKey;
+    public string GroupTitle { get; set; } = DashboardOverview.GeneralIssueGroupTitle;
     public string Title { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public string Route { get; set; } = "Dashboard";
@@ -653,4 +797,42 @@ public sealed class DashboardStaffingRow
 
     /// <summary>Pfad nur unterhalb der obersten Ebene als Unterzeile zeigen.</summary>
     public bool ShowPath => Level > 0 && !string.IsNullOrWhiteSpace(Path);
+}
+
+/// <summary>
+/// Anzeige-Zeile der gruppierten Konfliktzentrale (V6): entweder ein
+/// Gruppenkopf („Station A: 3 Probleme (2 kritisch)“, aufklappbar) oder
+/// ein eingerückter Hinweis darunter.
+/// </summary>
+public sealed class DashboardIssueRow
+{
+    private DashboardIssueRow(
+        string groupKey, bool isHeader, bool isExpanded,
+        string headerText, DashboardIssue? issue)
+    {
+        GroupKey = groupKey;
+        IsHeader = isHeader;
+        IsExpanded = isExpanded;
+        HeaderText = headerText;
+        Issue = issue;
+    }
+
+    public static DashboardIssueRow Header(
+        DashboardIssueGroup<DashboardIssue> group, bool isExpanded) =>
+        new(group.Key, isHeader: true, isExpanded, group.HeaderText, issue: null);
+
+    public static DashboardIssueRow Entry(string groupKey, DashboardIssue issue) =>
+        new(groupKey, isHeader: false, isExpanded: false, string.Empty, issue);
+
+    public string GroupKey { get; }
+    public bool IsHeader { get; }
+    public bool IsIssue => !IsHeader;
+    public bool IsExpanded { get; }
+    public string HeaderText { get; }
+    public DashboardIssue? Issue { get; }
+
+    public string ToggleGlyph => IsExpanded ? "▾" : "▸";
+    public string Severity => Issue?.Severity ?? string.Empty;
+    public string Title => Issue?.Title ?? string.Empty;
+    public string Message => Issue?.Message ?? string.Empty;
 }

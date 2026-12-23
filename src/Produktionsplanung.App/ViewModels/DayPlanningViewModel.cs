@@ -16,8 +16,22 @@ public partial class DayPlanningViewModel : ObservableObject
     public ObservableCollection<DayAssignmentRow> Assignments { get; } = new();
     public ObservableCollection<StaffingRow> Staffing { get; } = new();
 
-    /// <summary>Anzeige-Liste nach „Nur Probleme“-Filter; Staffing bleibt vollständig für Hinweise.</summary>
+    /// <summary>Anzeige-Liste nach „Nur Probleme“- und Bereichsfilter; Staffing bleibt vollständig für Hinweise.</summary>
     public ObservableCollection<StaffingRow> VisibleStaffing { get; } = new();
+
+    /// <summary>Anzeige-Liste der Einsätze nach Bereichsfilter; Assignments bleibt vollständig.</summary>
+    public ObservableCollection<DayAssignmentRow> VisibleAssignments { get; } = new();
+
+    /// <summary>
+    /// Bereichsfilter (V6): oberste Ebene (Station/Linie/Team) für
+    /// Besetzungsliste und Einsätze. Erster Eintrag „Alle Bereiche“.
+    /// </summary>
+    public ObservableCollection<WorkstationRootOption> RootOptions { get; } = new();
+    [ObservableProperty] private WorkstationRootOption? selectedRootOption;
+
+    public string AlertSummaryText => Alerts.Count == 0
+        ? "Keine Hinweise für diesen Tag."
+        : $"⚠ {Alerts.Count} Hinweis(e) – Details im Reiter „Hinweise“.";
 
     /// <summary>„Nur Probleme“ in der Besetzungsliste; in der Planung standardmässig aus.</summary>
     [ObservableProperty] private bool onlyProblems;
@@ -53,13 +67,45 @@ public partial class DayPlanningViewModel : ObservableObject
                 preferences => preferences.DayPlanningOnlyProblems = value);
     }
 
+    partial void OnSelectedRootOptionChanged(WorkstationRootOption? value) =>
+        ApplyProblemFilter();
+
     private void ApplyProblemFilter()
     {
+        var rootId = SelectedRootOption?.Id;
         VisibleStaffing.Clear();
-        foreach (var row in DashboardOverview.FilterProblems(
-                     Staffing, x => x.StatusText, OnlyProblems))
+        foreach (var row in DashboardOverview.FilterByRootWorkstation(
+                     DashboardOverview.FilterProblems(
+                         Staffing, x => x.StatusText, OnlyProblems),
+                     x => x.RootWorkstationId, rootId))
             VisibleStaffing.Add(row);
+        VisibleAssignments.Clear();
+        foreach (var row in DashboardOverview.FilterByRootWorkstation(
+                     Assignments, x => x.RootWorkstationId, rootId))
+            VisibleAssignments.Add(row);
         OnPropertyChanged(nameof(ShowStaffingNoProblems));
+    }
+
+    /// <summary>
+    /// Bereichs-Optionen aus allen Arbeitsplätzen (auch inaktive Wurzeln,
+    /// damit gefilterte Einsätze auffindbar bleiben); Auswahl bleibt erhalten.
+    /// </summary>
+    private void RefreshRootOptions(IReadOnlyCollection<Workstation> allWorkstations)
+    {
+        var selectedId = SelectedRootOption?.Id;
+        var roots = WorkstationHierarchy.BuildRootLookup(allWorkstations).Values
+            .GroupBy(x => x.RootWorkstationId)
+            .Select(x => x.First())
+            .OrderBy(x => x.RootName, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        RootOptions.Clear();
+        RootOptions.Add(new WorkstationRootOption(null, "Alle Bereiche"));
+        foreach (var root in roots)
+            RootOptions.Add(new WorkstationRootOption(root.RootWorkstationId, root.RootName));
+        // Direkt setzen ohne Filter-Lauf; LoadDay ruft ApplyProblemFilter danach.
+        selectedRootOption = RootOptions.FirstOrDefault(x => x.Id == selectedId)
+                             ?? RootOptions[0];
+        OnPropertyChanged(nameof(SelectedRootOption));
     }
 
     public string SelectedDateText => SelectedDate.ToString("dddd, dd.MM.yyyy");
@@ -292,6 +338,8 @@ public partial class DayPlanningViewModel : ObservableObject
         // für die Sortierung der Zuweisungen.
         var allWorkstations = db.Workstations.AsNoTracking().ToList();
         var pathLookup = WorkstationHierarchy.BuildPathLookup(allWorkstations);
+        var rootLookup = WorkstationHierarchy.BuildRootLookup(allWorkstations);
+        RefreshRootOptions(allWorkstations);
         var treeOrder = WorkstationHierarchy.SortTree(allWorkstations)
             .Select((workstation, index) => (workstation.Id, index))
             .ToDictionary(x => x.Id, x => x.index);
@@ -319,15 +367,19 @@ public partial class DayPlanningViewModel : ObservableObject
                 Role = assignment.Employee.Role,
                 WorkstationName = WorkstationHierarchy.PathOrName(
                     pathLookup, assignment.WorkstationId, assignment.Workstation.Name),
+                RootWorkstationId = rootLookup.TryGetValue(assignment.WorkstationId, out var assignmentRoot)
+                    ? assignmentRoot.RootWorkstationId
+                    : assignment.WorkstationId,
                 ShiftName = assignment.Shift?.Name ?? "Individuell",
                 TimeText = $"{assignment.StartTime:hh\\:mm}–{assignment.EndTime:hh\\:mm}",
                 Comment = assignment.Comment
             });
         }
 
-        BuildStaffing(list, db, pathLookup);
+        BuildStaffing(list, db, pathLookup, rootLookup);
         ApplyProblemFilter();
         BuildAlerts(list, db, pathLookup);
+        OnPropertyChanged(nameof(AlertSummaryText));
         SelectedAssignment = selectId.HasValue ? Assignments.FirstOrDefault(x => x.Id == selectId) : null;
         if (SelectedAssignment is null)
             ResetEditor();
@@ -337,7 +389,8 @@ public partial class DayPlanningViewModel : ObservableObject
 
     private void BuildStaffing(
         List<PlanningAssignment> list, AppDbContext db,
-        IReadOnlyDictionary<int, string> pathLookup)
+        IReadOnlyDictionary<int, string> pathLookup,
+        IReadOnlyDictionary<int, WorkstationRootRef> rootLookup)
     {
         Staffing.Clear();
         var activeWorkstations = db.Workstations.AsNoTracking()
@@ -362,6 +415,9 @@ public partial class DayPlanningViewModel : ObservableObject
                     WorkstationName = workstation.IndentedName,
                     WorkstationPath = WorkstationHierarchy.PathOrName(
                         pathLookup, workstation.Id, workstation.Name),
+                    RootWorkstationId = rootLookup.TryGetValue(workstation.Id, out var staffingRoot)
+                        ? staffingRoot.RootWorkstationId
+                        : workstation.Id,
                     ShiftName = shift.Name,
                     TimeText = $"{shift.StartTime:hh\\:mm}–{shift.EndTime:hh\\:mm}",
                     PlannedStaff = planned,
@@ -389,6 +445,9 @@ public partial class DayPlanningViewModel : ObservableObject
                     WorkstationName = workstation.IndentedName,
                     WorkstationPath = WorkstationHierarchy.PathOrName(
                         pathLookup, workstation.Id, workstation.Name),
+                    RootWorkstationId = rootLookup.TryGetValue(workstation.Id, out var staffingRoot)
+                        ? staffingRoot.RootWorkstationId
+                        : workstation.Id,
                     ShiftName = group.First().Shift?.Name ?? "Individuell / nicht freigegeben",
                     TimeText = $"{group.Key.StartTime:hh\\:mm}–{group.Key.EndTime:hh\\:mm}",
                     PlannedStaff = planned,
@@ -508,9 +567,15 @@ public class ShiftOption
     public string DisplayName => $"{Name} ({StartTime:hh\\:mm}–{EndTime:hh\\:mm})";
 }
 
+/// <summary>Option des Bereichsfilters (V6); Id null = „Alle Bereiche“.</summary>
+public sealed record WorkstationRootOption(int? Id, string Name);
+
 public class DayAssignmentRow
 {
     public int Id { get; set; }
+
+    /// <summary>Oberste Ebene (Station/Linie/Team) für den Bereichsfilter (V6).</summary>
+    public int? RootWorkstationId { get; set; }
     public int EmployeeId { get; set; }
     public int WorkstationId { get; set; }
     public int? ShiftId { get; set; }
@@ -531,6 +596,9 @@ public class StaffingRow
 
     /// <summary>Voller Hierarchie-Pfad für Hinweise/Meldungen.</summary>
     public string WorkstationPath { get; set; } = string.Empty;
+
+    /// <summary>Oberste Ebene (Station/Linie/Team) für den Bereichsfilter (V6).</summary>
+    public int? RootWorkstationId { get; set; }
     public string ShiftName { get; set; } = string.Empty;
     public string TimeText { get; set; } = string.Empty;
     public int PlannedStaff { get; set; }

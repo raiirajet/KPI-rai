@@ -354,33 +354,61 @@
                             <TextBlock Text="{Binding ConflictSubtitle}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,0" />
                         </StackPanel>
                         <Border Grid.Column="1" Style="{StaticResource DangerChipStyle}" VerticalAlignment="Top">
-                            <TextBlock Text="{Binding OpenProblems, StringFormat=⚠ {0} offen}" Foreground="{StaticResource DangerBrush}" FontSize="11" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding ConflictCountText, StringFormat=⚠ {0}}" Foreground="{StaticResource DangerBrush}" FontSize="11" FontWeight="SemiBold" />
                         </Border>
                     </Grid>
 
-                    <ItemsControl ItemsSource="{Binding Issues}">
-                        <ItemsControl.Style>
-                            <Style TargetType="ItemsControl">
+                    <!-- Gruppiert nach oberster Ebene (V6): Gruppenkopf aufklappbar,
+                         Einträge eingerückt, kritisch zuerst. Schweregrad-Filter und
+                         Top-5-Anzeige mit „Alle anzeigen“; nichts geht verloren. -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding OpenProblems}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </ItemsControl.Style>
+                        </StackPanel.Style>
+                        <RadioButton Content="Alle" GroupName="IssueSeverityFilter" Margin="0,0,14,0"
+                                     IsChecked="{Binding IsIssueFilterAll, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <RadioButton Content="Nur kritisch" GroupName="IssueSeverityFilter" Margin="0,0,14,0"
+                                     IsChecked="{Binding IsIssueFilterCritical, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <RadioButton Content="Nur Warnungen" GroupName="IssueSeverityFilter"
+                                     IsChecked="{Binding IsIssueFilterWarnings, Mode=TwoWay}" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <ItemsControl ItemsSource="{Binding VisibleIssueRows}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Style="{StaticResource AlertCardStyle}" Background="{StaticResource SubtleSurfaceBrush}" Margin="0,0,0,8">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <Border x:Name="SeverityChip" Style="{StaticResource DangerChipStyle}" Margin="0,0,12,0" VerticalAlignment="Top">
-                                            <TextBlock x:Name="SeverityText" Text="KRITISCH" Foreground="{StaticResource DangerBrush}" FontSize="10" FontWeight="Bold" />
-                                        </Border>
-                                        <StackPanel Grid.Column="1">
-                                            <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitleTextStyle}" />
-                                            <TextBlock Text="{Binding Message}" Style="{StaticResource SecondaryTextStyle}" Margin="0,3,0,0" />
+                                <StackPanel>
+                                    <!-- Gruppenkopf: „Station A: 3 Probleme (2 kritisch)“ -->
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Left" Margin="0,0,0,8" Padding="10,7"
+                                            Command="{Binding DataContext.ToggleIssueGroupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Visibility="{Binding IsHeader, Converter={StaticResource BoolToVisibility}}"
+                                            ToolTip="Gruppe auf-/zuklappen">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding ToggleGlyph}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding HeaderText}" FontWeight="SemiBold" VerticalAlignment="Center" />
                                         </StackPanel>
-                                        <Button Grid.Column="2" Content="Öffnen" Style="{StaticResource SecondaryButtonStyle}" Click="OpenIssue_Click" Margin="12,0,0,0" VerticalAlignment="Top" />
-                                    </Grid>
-                                </Border>
+                                    </Button>
+                                    <!-- Eingerückter Hinweis unter seinem Gruppenkopf -->
+                                    <Border Style="{StaticResource AlertCardStyle}" Background="{StaticResource SubtleSurfaceBrush}" Margin="22,0,0,8"
+                                            Visibility="{Binding IsIssue, Converter={StaticResource BoolToVisibility}}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Border x:Name="SeverityChip" Style="{StaticResource DangerChipStyle}" Margin="0,0,12,0" VerticalAlignment="Top">
+                                                <TextBlock x:Name="SeverityText" Text="KRITISCH" Foreground="{StaticResource DangerBrush}" FontSize="10" FontWeight="Bold" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitleTextStyle}" />
+                                                <TextBlock Text="{Binding Message}" Style="{StaticResource SecondaryTextStyle}" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="Öffnen" Style="{StaticResource SecondaryButtonStyle}" Click="OpenIssue_Click" Tag="{Binding Issue}" Margin="12,0,0,0" VerticalAlignment="Top" />
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
                                 <DataTemplate.Triggers>
                                     <DataTrigger Binding="{Binding Severity}" Value="Gelb">
                                         <Setter TargetName="SeverityChip" Property="Background" Value="{StaticResource WarningSoftBrush}" />
@@ -392,6 +420,14 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+
+                    <TextBlock Text="Keine Hinweise für diesen Filter." Style="{StaticResource SecondaryTextStyle}"
+                               Margin="0,0,0,8"
+                               Visibility="{Binding ShowIssueFilterEmpty, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Content="{Binding ShowAllIssueGroupsText}" Style="{StaticResource SecondaryButtonStyle}"
+                            HorizontalAlignment="Left" Margin="0,0,0,8"
+                            Command="{Binding ToggleShowAllIssueGroupsCommand}"
+                            Visibility="{Binding ShowAllIssueGroupsButton, Converter={StaticResource BoolToVisibility}}" />
 
                     <Border Background="{StaticResource SuccessSoftBrush}"
                             BorderBrush="{StaticResource SuccessBorderBrush}"

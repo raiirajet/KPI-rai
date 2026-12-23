@@ -41,56 +41,15 @@
 
             <ScrollViewer x:Name="PlanningOverviewPanel" Grid.Row="0" Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,18,0">
                 <StackPanel>
-                    <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="18" Margin="0,0,0,16">
-                        <StackPanel>
-                            <TextBlock Text="Schichtkonflikte und Hinweise" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,10" />
-                            <ItemsControl ItemsSource="{Binding Alerts}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border CornerRadius="8" Padding="10" Margin="0,0,0,6">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Severity}" Value="Gelb">
-                                                            <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding Severity}" Value="Hinweis">
-                                                            <Setter Property="Background" Value="{StaticResource InfoSoftBrush}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Border.Style>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                <TextBlock FontWeight="SemiBold">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Text" Value="KRITISCH" />
-                                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Severity}" Value="Gelb">
-                                                                    <Setter Property="Text" Value="WARNUNG" />
-                                                                    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding Severity}" Value="Hinweis">
-                                                                    <Setter Property="Text" Value="HINWEIS" />
-                                                                    <Setter Property="Foreground" Value="{StaticResource InfoBrush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                                <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="18" Margin="0,0,0,16">
+                    <!-- Entzerrt (V6): Reiter statt gestapelter Bereiche.
+                         Besetzung steht im Vordergrund, Einsätze und Hinweise
+                         sind eigene Reiter; die Hinweis-Zeile bleibt immer sichtbar. -->
+                    <TextBlock Text="{Binding AlertSummaryText}" Foreground="{StaticResource MutedTextBrush}"
+                               FontWeight="SemiBold" Margin="2,0,0,10" TextWrapping="Wrap" />
+                    <TabControl>
+                        <TabItem Header="Besetzung">
+                            <StackPanel Margin="0,12,0,0">
+                            <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="18" Margin="0,0,0,16">
                         <StackPanel>
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -180,9 +139,12 @@
                     <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="18" Margin="0,0,0,16">
                         <StackPanel>
                             <Grid Margin="0,0,0,4">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung: {0} je Schicht}" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
-                                <CheckBox Grid.Column="1" Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}"
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung: {0} je Schicht}" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
+                                          DisplayMemberPath="Name" Width="190" Height="34" Margin="0,0,14,0" VerticalAlignment="Center"
+                                          ToolTip="Bereichsfilter: nur eine Station / Linie / ein Team (inkl. Unterebenen) anzeigen" />
+                                <CheckBox Grid.Column="2" Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}"
                                           VerticalAlignment="Center" ToolTip="OK-Zeilen ausblenden; knapp/überbesetzte und nicht freigegebene Schichten bleiben sichtbar" />
                             </Grid>
                             <TextBlock Text="Unterebenen stehen eingerückt unter ihrem übergeordneten Eintrag (z. B. Zimmer unter Station, Maschine unter Linie). Bewertet werden tatsächlich geplante Kombinationen mit Schicht." Foreground="{StaticResource MutedTextBrush}" Margin="0,0,0,10" />
@@ -204,15 +166,21 @@
                                        Visibility="{Binding ShowStaffingNoProblems, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </Border>
-
-                    <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="18">
+                            </StackPanel>
+                        </TabItem>
+                        <TabItem Header="Geplante Einsätze">
+                            <StackPanel Margin="0,12,0,0">
+                            <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="18">
                         <StackPanel>
                             <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="Geplante Einsätze" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
-                                <Button Grid.Column="1" Content="+ Neue Zuweisung" Padding="14,6" Command="{Binding NewAssignmentCommand}" />
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="Geplante Einsätze" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
+                                          DisplayMemberPath="Name" Width="190" Height="34" Margin="0,0,10,0" VerticalAlignment="Center"
+                                          ToolTip="Bereichsfilter: nur eine Station / Linie / ein Team (inkl. Unterebenen) anzeigen" />
+                                <Button Grid.Column="2" Content="+ Neue Zuweisung" Padding="14,6" Command="{Binding NewAssignmentCommand}" />
                             </Grid>
-                            <DataGrid x:Name="AssignmentsGrid" ItemsSource="{Binding Assignments}" SelectedItem="{Binding SelectedAssignment, Mode=TwoWay}"
+                            <DataGrid x:Name="AssignmentsGrid" ItemsSource="{Binding VisibleAssignments}" SelectedItem="{Binding SelectedAssignment, Mode=TwoWay}"
                                       AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column" MinHeight="260">
                                 <DataGrid.RowStyle>
                                     <Style TargetType="DataGridRow">
@@ -237,6 +205,61 @@
                             </DataGrid>
                         </StackPanel>
                     </Border>
+                            </StackPanel>
+                        </TabItem>
+                        <TabItem Header="{Binding Alerts.Count, StringFormat=Hinweise ({0})}">
+                            <StackPanel Margin="0,12,0,0">
+                            <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="18" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="Schichtkonflikte und Hinweise" FontSize="19" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,0,0,10" />
+                            <ItemsControl ItemsSource="{Binding Alerts}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border CornerRadius="8" Padding="10" Margin="0,0,0,6">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Severity}" Value="Gelb">
+                                                            <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Severity}" Value="Hinweis">
+                                                            <Setter Property="Background" Value="{StaticResource InfoSoftBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="80"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                <TextBlock FontWeight="SemiBold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="KRITISCH" />
+                                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Severity}" Value="Gelb">
+                                                                    <Setter Property="Text" Value="WARNUNG" />
+                                                                    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Severity}" Value="Hinweis">
+                                                                    <Setter Property="Text" Value="HINWEIS" />
+                                                                    <Setter Property="Foreground" Value="{StaticResource InfoBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                            </StackPanel>
+                        </TabItem>
+                    </TabControl>
                 </StackPanel>
             </ScrollViewer>
 
@@ -253,7 +276,9 @@
                         <TextBlock Text="Schicht" FontWeight="SemiBold" Margin="0,0,0,5" />
                         <ComboBox ItemsSource="{Binding Shifts}" SelectedItem="{Binding SelectedShift, Mode=TwoWay}" DisplayMemberPath="DisplayName" Height="38" Margin="0,0,0,14" />
 
-                        <Border Background="{StaticResource SubtleSurfaceBrush}" CornerRadius="9" Padding="12" Margin="0,0,0,14">
+                        <Expander Header="Passende Mitarbeitende, Kommentar und Hinweise" IsExpanded="True" Margin="0,0,0,14">
+                        <StackPanel>
+                        <Border Background="{StaticResource SubtleSurfaceBrush}" CornerRadius="9" Padding="12" Margin="0,10,0,14">
                             <StackPanel>
                                 <TextBlock Text="Passende Mitarbeitende" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
                                 <TextBlock Text="Verfügbar, nicht doppelt belegt und – falls gefordert – ausreichend qualifiziert. Sortiert nach Skill und Wochenbelastung."
@@ -286,6 +311,8 @@
                             <TextBlock Text="SolutionCompakt prüft Abwesenheit, Doppelbelegung, Betriebskalender und Qualifikationspflichten. Skill-Verstösse erscheinen zusätzlich im Warnungsbereich."
                                        TextWrapping="Wrap" Foreground="{StaticResource PrimaryDarkBrush}" />
                         </Border>
+                        </StackPanel>
+                        </Expander>
                         <Border CornerRadius="8" Padding="10,7" Margin="0,0,0,10">
                             <Border.Style>
                                 <Style TargetType="Border">

@@ -429,4 +429,85 @@ internal static partial class Program
             "Staffing expansion overrides must default to empty");
     }
 
+
+    private static void DashboardIssueGroupingAndRootFilter()
+    {
+        // Oberste Ebene je Arbeitsplatz: Bett/Zimmer gehören zu Station A,
+        // ein Arbeitsplatz ohne Eltern ist seine eigene Wurzel, ein
+        // fehlender Elternverweis verschwindet nicht.
+        var station = new Workstation { Id = 1, Name = "Station A", Type = "Station" };
+        var room = new Workstation { Id = 2, Name = "Zimmer 101", Type = "Zimmer", ParentWorkstationId = 1 };
+        var bed = new Workstation { Id = 3, Name = "Bett 101.1", Type = "Bett", ParentWorkstationId = 2 };
+        var line = new Workstation { Id = 4, Name = "Linie 1", Type = "Linie" };
+        var orphan = new Workstation { Id = 5, Name = "Aussenstelle", ParentWorkstationId = 99 };
+        var roots = WorkstationHierarchy.BuildRootLookup(
+            new List<Workstation> { bed, room, station, line, orphan });
+        Check(roots[3].RootWorkstationId == 1 && roots[3].RootName == "Station A",
+            "Bed must resolve to its station as root");
+        Check(roots[2].RootWorkstationId == 1, "Room must resolve to its station as root");
+        Check(roots[4].RootWorkstationId == 4, "Root workstation must be its own root");
+        Check(roots[5].RootWorkstationId == 5,
+            "Workstation with missing parent must stay its own root");
+
+        // Gruppierung: kritisch zuerst in der Gruppe, Gruppen mit kritischen
+        // Einträgen oben, Hinweise ohne Arbeitsplatz in „Allgemein“.
+        var issues = new[]
+        {
+            (Severity: "Gelb", Key: "root:4", Title: "Linie 1", Text: "Linie Warnung"),
+            (Severity: "Gelb", Key: "root:1", Title: "Station A", Text: "Station Warnung"),
+            (Severity: "Rot", Key: "root:1", Title: "Station A", Text: "Station kritisch"),
+            (Severity: "Rot", Key: (string?)null, Title: (string?)null, Text: "Backup fehlt"),
+            (Severity: "Rot", Key: "root:1", Title: "Station A", Text: "Station kritisch 2")
+        };
+        var groups = DashboardOverview.GroupIssues(
+            issues, x => x.Severity, x => x.Key, x => x.Title,
+            DashboardOverview.IssueFilterAll);
+        Check(groups.Count == 3, "Issues must group into station, line and Allgemein");
+        Check(groups[0].Title == "Station A" && groups[0].CriticalCount == 2 &&
+              groups[0].WarningCount == 1 && groups[0].Items.Count == 3,
+            "Group with most critical issues must come first with counts");
+        Check(groups[0].Items[0].Severity == "Rot" && groups[0].Items[2].Severity == "Gelb",
+            "Critical issues must sort before warnings inside a group");
+        Check(groups[0].HeaderText == "Station A: 3 Probleme (2 kritisch)",
+            "Group header must show total and critical count");
+        Check(groups[1].Title == DashboardOverview.GeneralIssueGroupTitle &&
+              groups[1].HasCritical,
+            "Issue without workstation must land in Allgemein, critical groups before warnings");
+        Check(groups[2].Title == "Linie 1" && !groups[2].HasCritical,
+            "Warning-only group must come after critical groups");
+
+        // Schweregrad-Filter wirkt vor der Gruppierung, nichts geht verloren:
+        // Alle = kritisch + Warnungen.
+        var critical = DashboardOverview.GroupIssues(
+            issues, x => x.Severity, x => x.Key, x => x.Title,
+            DashboardOverview.IssueFilterCritical);
+        Check(critical.Sum(x => x.Items.Count) == 3 &&
+              critical.All(x => x.WarningCount == 0),
+            "Critical filter must keep only critical issues");
+        var warnings = DashboardOverview.GroupIssues(
+            issues, x => x.Severity, x => x.Key, x => x.Title,
+            DashboardOverview.IssueFilterWarnings);
+        Check(warnings.Sum(x => x.Items.Count) == 2 &&
+              warnings.All(x => x.CriticalCount == 0),
+            "Warning filter must keep only warnings");
+        Check(DashboardOverview.MatchesIssueFilter("Rot", "unbekannt") &&
+              DashboardOverview.MatchesIssueFilter("Gelb", null),
+            "Unknown severity filter must behave like Alle");
+        Check(DashboardOverview.DefaultVisibleIssueGroups == 5,
+            "Conflict center must show top 5 groups by default");
+
+        // Bereichsfilter der Planung: nur gewählte Wurzel, ohne Auswahl alles.
+        var rows = new[]
+        {
+            (Root: (int?)1, Text: "Station A / Zimmer"),
+            (Root: (int?)4, Text: "Linie 1"),
+            (Root: (int?)null, Text: "Ohne Bereich")
+        };
+        Check(DashboardOverview.FilterByRootWorkstation(rows, x => x.Root, null).Count == 3,
+            "No root selection must keep every planning row");
+        var stationOnly = DashboardOverview.FilterByRootWorkstation(rows, x => x.Root, 1);
+        Check(stationOnly.Count == 1 && stationOnly[0].Text.StartsWith("Station A"),
+            "Root filter must keep only rows of the selected root");
+    }
+
 }

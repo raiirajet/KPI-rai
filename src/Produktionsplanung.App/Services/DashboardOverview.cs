@@ -149,6 +149,108 @@ public static class DashboardOverview
         return result;
     }
 
+    // --- Konfliktzentrale gruppieren (V6) ---------------------------------
+    // Schweregrad-Filter der Konfliktzentrale.
+    public const string IssueFilterAll = "Alle";
+    public const string IssueFilterCritical = "Kritisch";
+    public const string IssueFilterWarnings = "Warnungen";
+
+    /// <summary>Gruppe für Hinweise ohne Arbeitsplatz (Backup, Personal, Übergabe ohne Ort …).</summary>
+    public const string GeneralIssueGroupKey = "__allgemein";
+    public const string GeneralIssueGroupTitle = "Allgemein";
+
+    /// <summary>Wie viele Gruppen die Konfliktzentrale ohne „Alle anzeigen“ zeigt.</summary>
+    public const int DefaultVisibleIssueGroups = 5;
+
+    /// <summary>Schweregrad-Rang: kritisch (Rot) vor Warnung (Gelb) vor Rest.</summary>
+    public static int IssueSeverityRank(string? severity) =>
+        severity == Red ? 0 : severity == Yellow ? 1 : 2;
+
+    /// <summary>Passt ein Hinweis zum Schweregrad-Filter der Konfliktzentrale?</summary>
+    public static bool MatchesIssueFilter(string? severity, string? filter) => filter switch
+    {
+        IssueFilterCritical => severity == Red,
+        IssueFilterWarnings => severity == Yellow,
+        _ => true
+    };
+
+    /// <summary>
+    /// Gruppiert Hinweise der Konfliktzentrale nach oberster Ebene
+    /// (Station/Linie/Team); Hinweise ohne Arbeitsplatz landen in der
+    /// Gruppe „Allgemein“. Innerhalb der Gruppe kritisch zuerst, Gruppen
+    /// mit kritischen Einträgen oben (dann mehr kritische, dann mehr
+    /// Einträge, dann Name). Der Schweregrad-Filter wirkt vor der
+    /// Gruppierung; die volle Liste bleibt im ViewModel erhalten, damit
+    /// Zähler und Ampel unverändert mit allen Hinweisen rechnen.
+    /// </summary>
+    public static List<DashboardIssueGroup<T>> GroupIssues<T>(
+        IEnumerable<T> issues,
+        Func<T, string?> severitySelector,
+        Func<T, string?> groupKeySelector,
+        Func<T, string?> groupTitleSelector,
+        string? severityFilter)
+    {
+        ArgumentNullException.ThrowIfNull(issues);
+        ArgumentNullException.ThrowIfNull(severitySelector);
+        ArgumentNullException.ThrowIfNull(groupKeySelector);
+        ArgumentNullException.ThrowIfNull(groupTitleSelector);
+
+        return issues
+            .Select((issue, index) => (Issue: issue, Index: index))
+            .Where(x => MatchesIssueFilter(severitySelector(x.Issue), severityFilter))
+            .GroupBy(x =>
+            {
+                var key = groupKeySelector(x.Issue);
+                return string.IsNullOrWhiteSpace(key) ? GeneralIssueGroupKey : key;
+            })
+            .Select(group =>
+            {
+                var items = group
+                    .OrderBy(x => IssueSeverityRank(severitySelector(x.Issue)))
+                    .ThenBy(x => x.Index)
+                    .Select(x => x.Issue)
+                    .ToList();
+                var title = items
+                    .Select(groupTitleSelector)
+                    .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
+                return new DashboardIssueGroup<T>
+                {
+                    Key = group.Key,
+                    Title = group.Key == GeneralIssueGroupKey
+                        ? GeneralIssueGroupTitle
+                        : title ?? group.Key,
+                    Items = items,
+                    CriticalCount = items.Count(x => severitySelector(x) == Red),
+                    WarningCount = items.Count(x => severitySelector(x) == Yellow)
+                };
+            })
+            .OrderByDescending(x => x.HasCritical)
+            .ThenByDescending(x => x.CriticalCount)
+            .ThenByDescending(x => x.Items.Count)
+            .ThenBy(x => x.Key == GeneralIssueGroupKey)
+            .ThenBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Bereichsfilter der Planung (V6): nur Zeilen der gewählten obersten
+    /// Ebene (Station/Linie/Team inkl. Unterebenen). Ohne Auswahl
+    /// (<paramref name="selectedRootWorkstationId"/> null) bleibt alles
+    /// sichtbar; Zeilen ohne oberste Ebene fallen bei aktiver Auswahl weg.
+    /// Gefiltert wird nur die Anzeige, Warnungen rechnen mit der vollen Liste.
+    /// </summary>
+    public static List<T> FilterByRootWorkstation<T>(
+        IEnumerable<T> rows,
+        Func<T, int?> rootWorkstationIdSelector,
+        int? selectedRootWorkstationId)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(rootWorkstationIdSelector);
+        return selectedRootWorkstationId is int rootId
+            ? rows.Where(row => rootWorkstationIdSelector(row) == rootId).ToList()
+            : rows.ToList();
+    }
+
     /// <summary>
     /// Produktionsinhalte des Dashboards (Chargen, Aufträge, Läufe,
     /// Produktions-Schnellzugriff) nur im Produktionsprofil zeigen.
@@ -158,4 +260,23 @@ public static class DashboardOverview
         ArgumentNullException.ThrowIfNull(profile);
         return profile.ShowProductionModules;
     }
+}
+
+/// <summary>
+/// Eine Gruppe der Konfliktzentrale (V6): oberste Ebene oder „Allgemein“
+/// mit ihren Hinweisen (kritisch zuerst) und Zählern für den Gruppenkopf.
+/// </summary>
+public sealed class DashboardIssueGroup<T>
+{
+    public required string Key { get; init; }
+    public required string Title { get; init; }
+    public required List<T> Items { get; init; }
+    public int CriticalCount { get; init; }
+    public int WarningCount { get; init; }
+    public bool HasCritical => CriticalCount > 0;
+
+    /// <summary>Gruppenkopf, z. B. „Station A: 3 Probleme (2 kritisch)“.</summary>
+    public string HeaderText =>
+        $"{Title}: {Items.Count} {(Items.Count == 1 ? "Problem" : "Probleme")}" +
+        (CriticalCount > 0 ? $" ({CriticalCount} kritisch)" : string.Empty);
 }

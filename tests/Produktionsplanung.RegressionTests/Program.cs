@@ -98,7 +98,8 @@ internal static partial class Program
             ("Workstation hierarchy paths, cycle guard and template linking", WorkstationHierarchyRules),
             ("Workstation root staffing aggregation for dashboard", WorkstationRootStaffingAggregation),
             ("Dashboard traffic lights, problem filter and profile visibility", DashboardOverviewTrafficLightsAndProblemFilter),
-            ("Dashboard expandable staffing tree, visibility and defaults", DashboardStaffingTreeVisibility)
+            ("Dashboard expandable staffing tree, visibility and defaults", DashboardStaffingTreeVisibility),
+            ("Conflict center grouping, severity filter and root filter", DashboardIssueGroupingAndRootFilter)
         };
         var failed = 0;
         foreach (var test in tests)
