@@ -16,7 +16,7 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock Text="Einstellungen" Style="{StaticResource PageTitleTextStyle}" />
-                <TextBlock Text="Unternehmensdaten, Datensicherung, Papierkorb, Sicherheit, Export und persönliche Oberfläche verwalten."
+                <TextBlock Text="Branche und Unternehmen, persönliche Oberfläche, Daten und Backup, Export, Sicherheit und Papierkorb – in dieser Reihenfolge."
                            Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,0" />
             </StackPanel>
             <Button Grid.Column="1" Content="Einstellungen speichern"
@@ -113,9 +113,9 @@
                                 <TextBlock Text="{Binding SelectedIndustryProfile.TemplateSummary}"
                                            Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
                                 <WrapPanel HorizontalAlignment="Right" Margin="0,14,0,0">
-                                    <Button Content="Einrichtung erneut starten" Height="38" Margin="0,0,10,0"
+                                    <Button Content="Einrichtung erneut starten (Assistent)" Height="38" Margin="0,0,10,0"
                                             Command="{Binding RestartIndustrySetupCommand}"
-                                            Style="{StaticResource ActionButtonStyle}" />
+                                            Style="{StaticResource PrimaryActionButtonStyle}" />
                                     <Button Content="Branchen-Vorlagen übernehmen" Height="38"
                                             Command="{Binding ApplyIndustryTemplatesCommand}"
                                             Style="{StaticResource ActionButtonStyle}" />
@@ -173,6 +173,38 @@
                 </ScrollViewer>
             </TabItem>
 
+            <TabItem Header="Benutzeroberfläche">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="6,14,6,16">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Persönliche Ansicht" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <TextBlock Text="Sidebar, aufgeklappte Menügruppen sowie Kalenderansicht und Filter werden pro angemeldetem Benutzer gespeichert. Änderungen anderer Benutzer beeinflussen deine Ansicht nicht."
+                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,16" />
+                                <Border Style="{StaticResource AlertCardStyle}"
+                                        Background="{StaticResource InfoSoftBrush}"
+                                        BorderBrush="{StaticResource InfoBorderBrush}"
+                                        Margin="0,0,0,14">
+                                    <TextBlock Text="Mit Zurücksetzen werden Navigation und Kalenderfilter auf die Standardansicht gestellt. Die vollständige Navigation wird beim nächsten Anmelden neu geladen."
+                                               Foreground="{StaticResource PrimaryDarkBrush}" TextWrapping="Wrap" />
+                                </Border>
+                                <CheckBox Content="Kurze Kontext-Hinweise unter dem Seitentitel anzeigen"
+                                          IsChecked="{Binding ShowContextHints, Mode=TwoWay}"
+                                          Margin="0,0,0,14" HorizontalAlignment="Left" />
+                                <WrapPanel HorizontalAlignment="Right">
+                                    <Button Content="Persönliche Ansicht zurücksetzen"
+                                            Command="{Binding ResetUiPreferencesCommand}" Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
+                                    <Button Content="„Erste Schritte“ auf dem Dashboard anzeigen"
+                                            Command="{Binding ShowFirstStepsAgainCommand}" Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
+                                    <Button Content="App-Einführung erneut starten"
+                                            Command="{Binding StartGuidedTourCommand}"
+                                            Style="{StaticResource PrimaryActionButtonStyle}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem Header="Daten &amp; Backup">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="6,14,6,16">
@@ -227,6 +259,92 @@
                 </ScrollViewer>
             </TabItem>
 
+            <TabItem Header="Export">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="6,14,6,16">
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="CSV-Export" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <TextBlock Text="Der Komplett-Export erstellt getrennte CSV-Dateien für Mitarbeiter, Skills, Arbeitsplätze, Schichten, Abwesenheiten, Planung, Produktionsaufträge, Ist-Produktion/OEE und Stillstände."
+                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,16" />
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Export-Ordner" Style="{StaticResource FieldLabelTextStyle}" VerticalAlignment="Center" Margin="0" />
+                                    <TextBox Grid.Column="1" Text="{Binding DefaultExportDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="Export-Ordner" Margin="0,0,8,0" />
+                                    <Button Grid.Column="2" Content="Auswählen" Margin="0,0,8,0"
+                                            Command="{Binding BrowseExportDirectoryCommand}" Style="{StaticResource ActionButtonStyle}" />
+                                    <Button Grid.Column="3" Content="Öffnen" Command="{Binding OpenExportDirectoryCommand}" Style="{StaticResource ActionButtonStyle}" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="90" />
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="CSV-Trennzeichen" Style="{StaticResource FieldLabelTextStyle}" VerticalAlignment="Center" Margin="0" />
+                                    <TextBox Grid.Column="1" Text="{Binding CsvDelimiter, UpdateSourceTrigger=PropertyChanged}"
+                                             MaxLength="1" Width="48" HorizontalAlignment="Left" AutomationProperties.Name="CSV-Trennzeichen" />
+                                    <CheckBox Grid.Column="2" Content="UTF-8 BOM für Excel" IsChecked="{Binding IncludeUtf8Bom}" />
+                                    <TextBlock Grid.Column="3" Text="Semikolon ist für deutschsprachige Excel-Installationen meist am praktischsten."
+                                               Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" />
+                                </Grid>
+
+                                <Button Content="Alle Daten als CSV exportieren" HorizontalAlignment="Right"
+                                        Command="{Binding ExportAllCommand}" Style="{StaticResource PrimaryActionButtonStyle}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Sicherheit">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="6,14,6,16">
+                        <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Recovery-Code" Style="{StaticResource SectionHeaderTextStyle}" />
+                                    <TextBlock Text="Der Recovery-Code ist der Notfallzugang für ein vergessenes Passwort. Gespeichert werden nur Hash und Salt."
+                                               Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,10" />
+                                    <TextBlock Text="{Binding RecoveryCodeStatus}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                                    <TextBlock Text="Beim Erneuern wird der bisherige Code sofort ungültig."
+                                               Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Margin="0,6,20,0" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Recovery-Code erneuern" VerticalAlignment="Center"
+                                        Command="{Binding ManageRecoveryCodeCommand}" Style="{StaticResource PrimaryActionButtonStyle}" />
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Automatische Sitzungssperre" Style="{StaticResource SectionHeaderTextStyle}" />
+                                    <TextBlock Text="Bei Inaktivität wird die Anwendung gesperrt. Entsperren kann nur derselbe Benutzer mit seinem Passwort; offene Eingaben bleiben erhalten."
+                                               Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,24,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox Content="Aktiv" IsChecked="{Binding AutoLockEnabled}" Margin="0,0,14,0" />
+                                    <TextBlock Text="Nach" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                    <ComboBox ItemsSource="{Binding AutoLockOptions}" SelectedItem="{Binding AutoLockMinutes}" Width="78" AutomationProperties.Name="Zeit bis zur automatischen Sitzungssperre" />
+                                    <TextBlock Text="Min." VerticalAlignment="Center" Margin="7,0,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <TabItem Header="Papierkorb">
                 <Grid Margin="6,14,6,16">
                     <Grid.RowDefinitions>
@@ -276,122 +394,6 @@
                 </Grid>
             </TabItem>
 
-            <TabItem Header="Sicherheit">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="6,14,6,16">
-                        <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,14">
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="Recovery-Code" Style="{StaticResource SectionHeaderTextStyle}" />
-                                    <TextBlock Text="Der Recovery-Code ist der Notfallzugang für ein vergessenes Passwort. Gespeichert werden nur Hash und Salt."
-                                               Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,10" />
-                                    <TextBlock Text="{Binding RecoveryCodeStatus}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
-                                    <TextBlock Text="Beim Erneuern wird der bisherige Code sofort ungültig."
-                                               Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Margin="0,6,20,0" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Recovery-Code erneuern" VerticalAlignment="Center"
-                                        Command="{Binding ManageRecoveryCodeCommand}" Style="{StaticResource PrimaryActionButtonStyle}" />
-                            </Grid>
-                        </Border>
-
-                        <Border Style="{StaticResource SectionCardStyle}">
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="Automatische Sitzungssperre" Style="{StaticResource SectionHeaderTextStyle}" />
-                                    <TextBlock Text="Bei Inaktivität wird die Anwendung gesperrt. Entsperren kann nur derselbe Benutzer mit seinem Passwort; offene Eingaben bleiben erhalten."
-                                               Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,24,0" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <CheckBox Content="Aktiv" IsChecked="{Binding AutoLockEnabled}" Margin="0,0,14,0" />
-                                    <TextBlock Text="Nach" VerticalAlignment="Center" Margin="0,0,7,0" />
-                                    <ComboBox ItemsSource="{Binding AutoLockOptions}" SelectedItem="{Binding AutoLockMinutes}" Width="78" AutomationProperties.Name="Zeit bis zur automatischen Sitzungssperre" />
-                                    <TextBlock Text="Min." VerticalAlignment="Center" Margin="7,0,0,0" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <TabItem Header="Export">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="6,14,6,16">
-                        <Border Style="{StaticResource SectionCardStyle}">
-                            <StackPanel>
-                                <TextBlock Text="CSV-Export" Style="{StaticResource SectionHeaderTextStyle}" />
-                                <TextBlock Text="Der Komplett-Export erstellt getrennte CSV-Dateien für Mitarbeiter, Skills, Arbeitsplätze, Schichten, Abwesenheiten, Planung, Produktionsaufträge, Ist-Produktion/OEE und Stillstände."
-                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,16" />
-
-                                <Grid Margin="0,0,0,12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Export-Ordner" Style="{StaticResource FieldLabelTextStyle}" VerticalAlignment="Center" Margin="0" />
-                                    <TextBox Grid.Column="1" Text="{Binding DefaultExportDirectory, UpdateSourceTrigger=PropertyChanged}"
-                                             AutomationProperties.Name="Export-Ordner" Margin="0,0,8,0" />
-                                    <Button Grid.Column="2" Content="Auswählen" Margin="0,0,8,0"
-                                            Command="{Binding BrowseExportDirectoryCommand}" Style="{StaticResource ActionButtonStyle}" />
-                                    <Button Grid.Column="3" Content="Öffnen" Command="{Binding OpenExportDirectoryCommand}" Style="{StaticResource ActionButtonStyle}" />
-                                </Grid>
-
-                                <Grid Margin="0,0,0,16">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="90" />
-                                        <ColumnDefinition Width="220" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="CSV-Trennzeichen" Style="{StaticResource FieldLabelTextStyle}" VerticalAlignment="Center" Margin="0" />
-                                    <TextBox Grid.Column="1" Text="{Binding CsvDelimiter, UpdateSourceTrigger=PropertyChanged}"
-                                             MaxLength="1" Width="48" HorizontalAlignment="Left" AutomationProperties.Name="CSV-Trennzeichen" />
-                                    <CheckBox Grid.Column="2" Content="UTF-8 BOM für Excel" IsChecked="{Binding IncludeUtf8Bom}" />
-                                    <TextBlock Grid.Column="3" Text="Semikolon ist für deutschsprachige Excel-Installationen meist am praktischsten."
-                                               Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" />
-                                </Grid>
-
-                                <Button Content="Alle Daten als CSV exportieren" HorizontalAlignment="Right"
-                                        Command="{Binding ExportAllCommand}" Style="{StaticResource PrimaryActionButtonStyle}" />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-
-            <TabItem Header="Benutzeroberfläche">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="6,14,6,16">
-                        <Border Style="{StaticResource SectionCardStyle}">
-                            <StackPanel>
-                                <TextBlock Text="Persönliche Ansicht" Style="{StaticResource SectionHeaderTextStyle}" />
-                                <TextBlock Text="Sidebar, aufgeklappte Menügruppen sowie Kalenderansicht und Filter werden pro angemeldetem Benutzer gespeichert. Änderungen anderer Benutzer beeinflussen deine Ansicht nicht."
-                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,16" />
-                                <Border Style="{StaticResource AlertCardStyle}"
-                                        Background="{StaticResource InfoSoftBrush}"
-                                        BorderBrush="{StaticResource InfoBorderBrush}"
-                                        Margin="0,0,0,14">
-                                    <TextBlock Text="Mit Zurücksetzen werden Navigation und Kalenderfilter auf die Standardansicht gestellt. Die vollständige Navigation wird beim nächsten Anmelden neu geladen."
-                                               Foreground="{StaticResource PrimaryDarkBrush}" TextWrapping="Wrap" />
-                                </Border>
-                                <CheckBox Content="Kurze Kontext-Hinweise unter dem Seitentitel anzeigen"
-                                          IsChecked="{Binding ShowContextHints, Mode=TwoWay}"
-                                          Margin="0,0,0,14" HorizontalAlignment="Left" />
-                                <WrapPanel HorizontalAlignment="Right">
-                                    <Button Content="Persönliche Ansicht zurücksetzen"
-                                            Command="{Binding ResetUiPreferencesCommand}" Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
-                                    <Button Content="App-Einführung erneut starten"
-                                            Command="{Binding StartGuidedTourCommand}"
-                                            Style="{StaticResource PrimaryActionButtonStyle}" />
-                                </WrapPanel>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
         </TabControl>
 
         <Border Grid.Row="2" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite">

@@ -102,51 +102,78 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="{StaticResource PagePadding}">
+            <!-- Klare Kopfzeile (V11): Datum, Profil, wichtigster Status in einem Satz. -->
             <Grid Margin="{StaticResource PageHeaderSpacing}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel>
-                    <TextBlock Text="Betriebsübersicht" Style="{StaticResource PageTitleTextStyle}" />
-                    <TextBlock Text="{Binding DashboardSubtitle}"
+                    <TextBlock Text="Übersicht" Style="{StaticResource PageTitleTextStyle}" />
+                    <TextBlock Text="{Binding HeaderLine}"
                                Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding StatusSentence}" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="{Binding LastUpdatedText}" Style="{StaticResource SecondaryTextStyle}"
                                VerticalAlignment="Center" Margin="0,0,12,0" />
                     <Button Content="↻  Aktualisieren" Style="{StaticResource ActionButtonStyle}"
-                            Command="{Binding RefreshCommand}" Click="RefreshBatches_Click" />
+                            Command="{Binding RefreshCommand}" Click="RefreshBatches_Click" Margin="0,0,8,0" />
+                    <Button Content="Planung öffnen" Style="{StaticResource PrimaryActionButtonStyle}"
+                            Click="OpenPlanning_Click" />
                 </StackPanel>
             </Grid>
 
-            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16" Padding="14,12">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
-                        <TextBlock Text="Schnellzugriff" Style="{StaticResource SectionHeaderTextStyle}" />
-                        <TextBlock Text="Direkt zum nächsten Arbeitsschritt" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,0" />
-                    </StackPanel>
-                    <Button Grid.Column="1" Content="Planung öffnen" Style="{StaticResource ActionButtonStyle}" Click="OpenPlanning_Click" Margin="0,0,8,0" />
-                    <Button Grid.Column="2" Content="Aufträge" Style="{StaticResource ActionButtonStyle}" Click="OpenOrders_Click" Margin="0,0,8,0"
-                            Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Grid.Column="3" Content="Fertigungssteuerung" Style="{StaticResource ActionButtonStyle}" Click="OpenControl_Click" Margin="0,0,8,0"
-                            Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Grid.Column="4" Content="Ist-Produktion / OEE" Style="{StaticResource PrimaryActionButtonStyle}" Click="OpenActual_Click"
-                            Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Grid.Column="5" Content="Tagesplanung" Style="{StaticResource ActionButtonStyle}" Click="OpenDayPlanning_Click" Margin="0,0,8,0"
-                            Visibility="{Binding ShowNonProductionOverview, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Grid.Column="6" Content="Schichtübergabe" Style="{StaticResource PrimaryActionButtonStyle}" Click="OpenHandover_Click"
-                            Visibility="{Binding ShowNonProductionOverview, Converter={StaticResource BoolToVisibility}}" />
-                </Grid>
+            <!-- Erste Schritte (V11): nur solange Stationen/Mitarbeitende/Planung
+                 fehlen; verschwindet wenn erledigt, wegklickbar, in den
+                 Einstellungen wieder einblendbar. -->
+            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16"
+                    Visibility="{Binding ShowFirstSteps, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="{Binding FirstStepsTitle}" Style="{StaticResource SectionHeaderTextStyle}" />
+                            <TextBlock Text="In wenigen Schritten startklar – alles bleibt später änderbar." Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Ausblenden" Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding DismissFirstStepsCommand}" VerticalAlignment="Center"
+                                ToolTip="Checkliste ausblenden (in den Einstellungen wieder einblendbar)" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding FirstStepItems}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="34" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" FontSize="16" FontWeight="Bold">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="○" />
+                                                <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Done}" Value="True">
+                                                        <Setter Property="Text" Value="✓" />
+                                                        <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitleTextStyle}" />
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource SecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Content="{Binding ActionLabel}" Tag="{Binding Route}"
+                                            Style="{StaticResource ActionButtonStyle}" Click="FirstStep_Click"
+                                            VerticalAlignment="Center" Margin="12,0,0,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </Border>
 
             <!-- Vier Ampel-Kacheln statt 4 + 6 Einzelzahlen; Rest steht in der Unterzeile. -->
@@ -238,260 +265,6 @@
                         </Border>
                     </UniformGrid>
                     <Button x:Name="DailyDetailActionButton" HorizontalAlignment="Left" Style="{StaticResource PrimaryActionButtonStyle}" Click="DailyDetailAction_Click" />
-                </StackPanel>
-            </Border>
-
-            <!-- Produktionszahlen kompakt, nur im Produktionsprofil. -->
-            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16"
-                    Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel>
-                    <TextBlock Text="Produktion heute" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
-                    <UniformGrid Columns="4">
-                        <Button Tag="Running" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu laufenden Chargen">
-                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Laufende Chargen" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding RunningOrders}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource InfoBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
-                        </Button>
-                        <Button Tag="OrdersToday" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu Chargen heute">
-                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Chargen heute" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding OrdersToday}" Style="{StaticResource DashboardCompactMetricValue}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
-                        </Button>
-                        <Button Tag="Completed" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu heute abgeschlossenen Aufträgen">
-                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Abgeschlossen" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding CompletedOrdersToday}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource SuccessBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
-                        </Button>
-                        <Button Tag="Understaffed" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,0,0" AutomationProperties.Name="Details zu unterbesetzten Aufträgen">
-                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Unterbesetzte Aufträge" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding UnderstaffedOrders}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource DangerBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
-                        </Button>
-                    </UniformGrid>
-                </StackPanel>
-            </Border>
-
-            <!-- Spital/Büro: Übergaben und Abwesenheiten statt Produktionszahlen. -->
-            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16"
-                    Visibility="{Binding ShowNonProductionOverview, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel>
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Heute wichtig" Style="{StaticResource SectionHeaderTextStyle}" />
-                            <TextBlock Text="Offene Übergaben und Abwesenheiten auf einen Blick." Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="Schichtübergabe öffnen" Style="{StaticResource ActionButtonStyle}"
-                                Click="OpenHandover_Click" VerticalAlignment="Center" />
-                    </Grid>
-                    <UniformGrid Columns="3">
-                        <Button Tag="Handovers" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu offenen Übergaben">
-                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Offene Übergaben" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding OpenHandovers}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource PrimaryBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
-                        </Button>
-                        <Button Tag="CriticalHandovers" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu kritischen Übergaben">
-                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Kritische Übergaben" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding CriticalHandovers}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource DangerBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
-                        </Button>
-                        <Button Tag="Absent" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,0,0" AutomationProperties.Name="Details zu abwesenden Mitarbeitenden">
-                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Abwesend heute" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding AbsentEmployees}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource WarningBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
-                        </Button>
-                    </UniformGrid>
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource SectionCardStyle}" Padding="16" Margin="0,0,0,16"
-                    Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel>
-                    <DockPanel>
-                        <WrapPanel DockPanel.Dock="Right">
-                            <Button Content="Artikel" Click="OpenArticles_Click" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
-                            <Button Content="Abgeschlossene Chargen" Click="OpenArchive_Click" Style="{StaticResource ActionButtonStyle}" />
-                        </WrapPanel>
-                        <TextBlock Text="Chargenübersicht" Style="{StaticResource SectionHeaderTextStyle}" />
-                    </DockPanel>
-                    <views:BatchBrowserView x:Name="Batches" />
-                </StackPanel>
-            </Border>
-
-            <Border Margin="0,0,0,16">
-                <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource AlertCardStyle}">
-                        <Setter Property="Background" Value="{StaticResource SuccessSoftBrush}" />
-                        <Setter Property="BorderBrush" Value="{StaticResource SuccessBorderBrush}" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding BackupStatusSeverity}" Value="Gelb">
-                                <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
-                                <Setter Property="BorderBrush" Value="{StaticResource WarningBorderBrush}" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding BackupStatusSeverity}" Value="Rot">
-                                <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
-                                <Setter Property="BorderBrush" Value="{StaticResource DangerBorderBrush}" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Width="34" Height="34" CornerRadius="8" Background="{StaticResource CardBrush}" Margin="0,0,12,0">
-                        <TextBlock Text="↥" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding BackupStatusSeverity}" Value="Gelb"><Setter Property="Foreground" Value="{StaticResource WarningBrush}" /></DataTrigger>
-                                        <DataTrigger Binding="{Binding BackupStatusSeverity}" Value="Rot"><Setter Property="Foreground" Value="{StaticResource DangerBrush}" /></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Datensicherung" Style="{StaticResource CardTitleTextStyle}" />
-                        <TextBlock Text="{Binding BackupStatusText}" Style="{StaticResource SecondaryTextStyle}" Margin="0,2,0,0"
-                                   AutomationProperties.LiveSetting="Polite" />
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
-                <StackPanel>
-                    <Grid Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Konfliktzentrale" Style="{StaticResource SectionHeaderTextStyle}" />
-                            <TextBlock Text="{Binding ConflictSubtitle}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,0" />
-                        </StackPanel>
-                        <Border Grid.Column="1" Style="{StaticResource DangerChipStyle}" VerticalAlignment="Top">
-                            <TextBlock Text="{Binding ConflictCountText, StringFormat=⚠ {0}}" Foreground="{StaticResource DangerBrush}" FontSize="11" FontWeight="SemiBold" />
-                        </Border>
-                    </Grid>
-
-                    <!-- Gruppiert nach oberster Ebene (V6): Gruppenkopf aufklappbar,
-                         Einträge eingerückt, kritisch zuerst. Schweregrad-Filter und
-                         Top-5-Anzeige mit „Alle anzeigen“; nichts geht verloren. -->
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <StackPanel.Style>
-                            <Style TargetType="StackPanel">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding OpenProblems}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </StackPanel.Style>
-                        <RadioButton Content="Alle" GroupName="IssueSeverityFilter" Margin="0,0,14,0"
-                                     IsChecked="{Binding IsIssueFilterAll, Mode=TwoWay}" VerticalAlignment="Center" />
-                        <RadioButton Content="Nur kritisch" GroupName="IssueSeverityFilter" Margin="0,0,14,0"
-                                     IsChecked="{Binding IsIssueFilterCritical, Mode=TwoWay}" VerticalAlignment="Center" />
-                        <RadioButton Content="Nur Warnungen" GroupName="IssueSeverityFilter"
-                                     IsChecked="{Binding IsIssueFilterWarnings, Mode=TwoWay}" VerticalAlignment="Center" />
-                    </StackPanel>
-
-                    <ItemsControl ItemsSource="{Binding VisibleIssueRows}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel>
-                                    <!-- Gruppenkopf: „Station A: 3 Probleme (2 kritisch)“ -->
-                                    <Button Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Left" Margin="0,0,0,8" Padding="10,7"
-                                            Command="{Binding DataContext.ToggleIssueGroupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}"
-                                            Visibility="{Binding IsHeader, Converter={StaticResource BoolToVisibility}}"
-                                            ToolTip="Gruppe auf-/zuklappen">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding ToggleGlyph}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                            <TextBlock Text="{Binding HeaderText}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                    <!-- Eingerückter Hinweis unter seinem Gruppenkopf -->
-                                    <Border Style="{StaticResource AlertCardStyle}" Background="{StaticResource SubtleSurfaceBrush}" Margin="22,0,0,8"
-                                            Visibility="{Binding IsIssue, Converter={StaticResource BoolToVisibility}}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <Border x:Name="SeverityChip" Style="{StaticResource DangerChipStyle}" Margin="0,0,12,0" VerticalAlignment="Top">
-                                                <TextBlock x:Name="SeverityText" Text="KRITISCH" Foreground="{StaticResource DangerBrush}" FontSize="10" FontWeight="Bold" />
-                                            </Border>
-                                            <StackPanel Grid.Column="1">
-                                                <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitleTextStyle}" />
-                                                <TextBlock Text="{Binding Message}" Style="{StaticResource SecondaryTextStyle}" Margin="0,3,0,0" />
-                                            </StackPanel>
-                                            <Button Grid.Column="2" Content="Öffnen" Style="{StaticResource SecondaryButtonStyle}" Click="OpenIssue_Click" Tag="{Binding Issue}" Margin="12,0,0,0" VerticalAlignment="Top" />
-                                        </Grid>
-                                    </Border>
-                                </StackPanel>
-                                <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding Severity}" Value="Gelb">
-                                        <Setter TargetName="SeverityChip" Property="Background" Value="{StaticResource WarningSoftBrush}" />
-                                        <Setter TargetName="SeverityChip" Property="BorderBrush" Value="{StaticResource WarningBorderBrush}" />
-                                        <Setter TargetName="SeverityText" Property="Text" Value="WARNUNG" />
-                                        <Setter TargetName="SeverityText" Property="Foreground" Value="{StaticResource WarningBrush}" />
-                                    </DataTrigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <TextBlock Text="Keine Hinweise für diesen Filter." Style="{StaticResource SecondaryTextStyle}"
-                               Margin="0,0,0,8"
-                               Visibility="{Binding ShowIssueFilterEmpty, Converter={StaticResource BoolToVisibility}}" />
-                    <Button Content="{Binding ShowAllIssueGroupsText}" Style="{StaticResource SecondaryButtonStyle}"
-                            HorizontalAlignment="Left" Margin="0,0,0,8"
-                            Command="{Binding ToggleShowAllIssueGroupsCommand}"
-                            Visibility="{Binding ShowAllIssueGroupsButton, Converter={StaticResource BoolToVisibility}}" />
-
-                    <Border Background="{StaticResource SuccessSoftBrush}"
-                            BorderBrush="{StaticResource SuccessBorderBrush}"
-                            BorderThickness="1" CornerRadius="8" Padding="12">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding OpenProblems}" Value="0">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <TextBlock Text="✓  Keine offenen Probleme für heute." Foreground="{StaticResource SuccessBrush}" FontSize="12" FontWeight="SemiBold" />
-                    </Border>
-                </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16"
-                    Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel>
-                    <TextBlock Text="Aufträge heute" Style="{StaticResource SectionHeaderTextStyle}" />
-                    <TextBlock Text="Produkt, Arbeitsplatz, Schicht und aktuelle Personalabdeckung" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,10" />
-                    <Grid>
-                        <DataGrid x:Name="TodayOrdersGrid" ItemsSource="{Binding TodayOrders}" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="160" MaxHeight="340">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Auftrag" Binding="{Binding OrderNumber}" Width="90" />
-                                <DataGridTextColumn Header="Produkt" Binding="{Binding Product}" Width="1.2*" />
-                                <DataGridTextColumn Header="Arbeitsplatz" Binding="{Binding WorkstationName}" Width="1.05*" />
-                                <DataGridTextColumn Header="Schicht" Binding="{Binding ShiftName}" Width="95" />
-                                <DataGridTextColumn Header="Personal" Binding="{Binding CoverageText}" Width="70" />
-                                <DataGridTemplateColumn Header="Abdeckung" Width="115">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <Border x:Name="CoverageChip" Style="{StaticResource SuccessChipStyle}" HorizontalAlignment="Left">
-                                                <TextBlock x:Name="CoverageText" Text="{Binding CoverageStatus}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}" />
-                                            </Border>
-                                            <DataTemplate.Triggers>
-                                                <DataTrigger Binding="{Binding CoverageStatus}" Value="Unterbesetzt"><Setter TargetName="CoverageChip" Property="Background" Value="{StaticResource DangerSoftBrush}"/><Setter TargetName="CoverageChip" Property="BorderBrush" Value="{StaticResource DangerBorderBrush}"/><Setter TargetName="CoverageText" Property="Text" Value="⚠ Unterbesetzt"/><Setter TargetName="CoverageText" Property="Foreground" Value="{StaticResource DangerBrush}"/></DataTrigger>
-                                                <DataTrigger Binding="{Binding CoverageStatus}" Value="Abgeschlossen"><Setter TargetName="CoverageText" Property="Text" Value="✓ Abgeschlossen"/></DataTrigger>
-                                            </DataTemplate.Triggers>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
-                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
-                            <Border.Style>
-                                <Style TargetType="Border" BasedOn="{StaticResource EmptyStateStyle}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasItems, ElementName=TodayOrdersGrid}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <StackPanel>
-                                <TextBlock Text="Heute sind keine Aufträge geplant." Style="{StaticResource CardTitleTextStyle}" HorizontalAlignment="Center" />
-                                <TextBlock Text="Geplante Produktionsaufträge erscheinen automatisch in dieser Übersicht." Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" TextAlignment="Center" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -600,11 +373,278 @@
                     <TextBlock Text="Keine Probleme – alles besetzt ✓" Foreground="{StaticResource SuccessBrush}"
                                FontWeight="SemiBold" Margin="0,10,0,0"
                                Visibility="{Binding ShowStaffingNoProblems, Converter={StaticResource BoolToVisibility}}" />
-                    <TextBlock Text="Keine Arbeitsplätze vorhanden. Lege Arbeitsplätze an oder übernimm die Branchen-Vorlagen in den Einstellungen."
-                               Style="{StaticResource SecondaryTextStyle}" Margin="0,10,0,0" TextWrapping="Wrap"
-                               Visibility="{Binding ShowStaffingEmpty, Converter={StaticResource BoolToVisibility}}" />
+                    <StackPanel Margin="0,10,0,0"
+                                Visibility="{Binding ShowStaffingEmpty, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Noch keine Stationen, Linien oder Teams vorhanden. Erstellen Sie die erste Einheit mit Ihren eigenen Vorgaben."
+                                   Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                        <Button Content="Station erstellen" Style="{StaticResource PrimaryActionButtonStyle}"
+                                Click="OpenWorkstations_Click" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
+            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Konfliktzentrale" Style="{StaticResource SectionHeaderTextStyle}" />
+                            <TextBlock Text="{Binding ConflictSubtitle}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Border Grid.Column="1" Style="{StaticResource DangerChipStyle}" VerticalAlignment="Top">
+                            <TextBlock Text="{Binding ConflictCountText, StringFormat=⚠ {0}}" Foreground="{StaticResource DangerBrush}" FontSize="11" FontWeight="SemiBold" />
+                        </Border>
+                    </Grid>
+
+                    <!-- Gruppiert nach oberster Ebene (V6): Gruppenkopf aufklappbar,
+                         Einträge eingerückt, kritisch zuerst. Schweregrad-Filter und
+                         Top-5-Anzeige mit „Alle anzeigen“; nichts geht verloren. -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding OpenProblems}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <RadioButton Content="Alle" GroupName="IssueSeverityFilter" Margin="0,0,14,0"
+                                     IsChecked="{Binding IsIssueFilterAll, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <RadioButton Content="Nur kritisch" GroupName="IssueSeverityFilter" Margin="0,0,14,0"
+                                     IsChecked="{Binding IsIssueFilterCritical, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <RadioButton Content="Nur Warnungen" GroupName="IssueSeverityFilter"
+                                     IsChecked="{Binding IsIssueFilterWarnings, Mode=TwoWay}" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <ItemsControl ItemsSource="{Binding VisibleIssueRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <!-- Gruppenkopf: „Station A: 3 Probleme (2 kritisch)“ -->
+                                    <Button Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Left" Margin="0,0,0,8" Padding="10,7"
+                                            Command="{Binding DataContext.ToggleIssueGroupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Visibility="{Binding IsHeader, Converter={StaticResource BoolToVisibility}}"
+                                            ToolTip="Gruppe auf-/zuklappen">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding ToggleGlyph}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding HeaderText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <!-- Eingerückter Hinweis unter seinem Gruppenkopf -->
+                                    <Border Style="{StaticResource AlertCardStyle}" Background="{StaticResource SubtleSurfaceBrush}" Margin="22,0,0,8"
+                                            Visibility="{Binding IsIssue, Converter={StaticResource BoolToVisibility}}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Border x:Name="SeverityChip" Style="{StaticResource DangerChipStyle}" Margin="0,0,12,0" VerticalAlignment="Top">
+                                                <TextBlock x:Name="SeverityText" Text="KRITISCH" Foreground="{StaticResource DangerBrush}" FontSize="10" FontWeight="Bold" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitleTextStyle}" />
+                                                <TextBlock Text="{Binding Message}" Style="{StaticResource SecondaryTextStyle}" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="Öffnen" Style="{StaticResource SecondaryButtonStyle}" Click="OpenIssue_Click" Tag="{Binding Issue}" Margin="12,0,0,0" VerticalAlignment="Top" />
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Severity}" Value="Gelb">
+                                        <Setter TargetName="SeverityChip" Property="Background" Value="{StaticResource WarningSoftBrush}" />
+                                        <Setter TargetName="SeverityChip" Property="BorderBrush" Value="{StaticResource WarningBorderBrush}" />
+                                        <Setter TargetName="SeverityText" Property="Text" Value="WARNUNG" />
+                                        <Setter TargetName="SeverityText" Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="Keine Hinweise für diesen Filter." Style="{StaticResource SecondaryTextStyle}"
+                               Margin="0,0,0,8"
+                               Visibility="{Binding ShowIssueFilterEmpty, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Content="{Binding ShowAllIssueGroupsText}" Style="{StaticResource SecondaryButtonStyle}"
+                            HorizontalAlignment="Left" Margin="0,0,0,8"
+                            Command="{Binding ToggleShowAllIssueGroupsCommand}"
+                            Visibility="{Binding ShowAllIssueGroupsButton, Converter={StaticResource BoolToVisibility}}" />
+
+                    <Border Background="{StaticResource SuccessSoftBrush}"
+                            BorderBrush="{StaticResource SuccessBorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="12">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding OpenProblems}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="✓  Keine offenen Probleme für heute." Foreground="{StaticResource SuccessBrush}" FontSize="12" FontWeight="SemiBold" />
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Sekundäres (V11): standardmässig eingeklappt, nichts geht verloren. -->
+            <Expander Header="Mehr anzeigen: Produktion, Chargen, Aufträge und Datensicherung"
+                      IsExpanded="{Binding MoreSectionsExpanded, Mode=TwoWay}"
+                      FontWeight="SemiBold" Margin="0,0,0,16"
+                      AutomationProperties.Name="Weitere Dashboard-Bereiche anzeigen">
+                <StackPanel Margin="0,14,0,0">
+            <!-- Produktionszahlen kompakt, nur im Produktionsprofil. -->
+            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16"
+                    Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="Produktion heute" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
+                    <UniformGrid Columns="4">
+                        <Button Tag="Running" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu laufenden Chargen">
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Laufende Chargen" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding RunningOrders}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource InfoBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
+                        </Button>
+                        <Button Tag="OrdersToday" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu Chargen heute">
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Chargen heute" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding OrdersToday}" Style="{StaticResource DashboardCompactMetricValue}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
+                        </Button>
+                        <Button Tag="Completed" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu heute abgeschlossenen Aufträgen">
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Abgeschlossen" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding CompletedOrdersToday}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource SuccessBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
+                        </Button>
+                        <Button Tag="Understaffed" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,0,0" AutomationProperties.Name="Details zu unterbesetzten Aufträgen">
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Unterbesetzte Aufträge" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding UnderstaffedOrders}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource DangerBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
+                        </Button>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- Spital/Büro: Übergaben und Abwesenheiten statt Produktionszahlen. -->
+            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16"
+                    Visibility="{Binding ShowNonProductionOverview, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Heute wichtig" Style="{StaticResource SectionHeaderTextStyle}" />
+                            <TextBlock Text="Offene Übergaben und Abwesenheiten auf einen Blick." Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Schichtübergabe öffnen" Style="{StaticResource ActionButtonStyle}"
+                                Click="OpenHandover_Click" VerticalAlignment="Center" />
+                    </Grid>
+                    <UniformGrid Columns="3">
+                        <Button Tag="Handovers" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu offenen Übergaben">
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Offene Übergaben" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding OpenHandovers}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource PrimaryBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
+                        </Button>
+                        <Button Tag="CriticalHandovers" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,10,0" AutomationProperties.Name="Details zu kritischen Übergaben">
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Kritische Übergaben" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding CriticalHandovers}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource DangerBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
+                        </Button>
+                        <Button Tag="Absent" Style="{StaticResource DashboardDayMetricButtonStyle}" Click="DailyMetric_Click" Margin="0,0,0,0" AutomationProperties.Name="Details zu abwesenden Mitarbeitenden">
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="Abwesend heute" Style="{StaticResource DashboardMetricLabel}"/><TextBlock Text="{Binding AbsentEmployees}" Style="{StaticResource DashboardCompactMetricValue}" Foreground="{StaticResource WarningBrush}" /></StackPanel><TextBlock Grid.Column="1" Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="18" VerticalAlignment="Center" /></Grid>
+                        </Button>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource SectionCardStyle}" Padding="16" Margin="0,0,0,16"
+                    Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Right">
+                            <Button Content="Artikel" Click="OpenArticles_Click" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
+                            <Button Content="Abgeschlossene Chargen" Click="OpenArchive_Click" Style="{StaticResource ActionButtonStyle}" />
+                        </WrapPanel>
+                        <TextBlock Text="Chargenübersicht" Style="{StaticResource SectionHeaderTextStyle}" />
+                    </DockPanel>
+                    <views:BatchBrowserView x:Name="Batches" />
+                </StackPanel>
+            </Border>
+
+            <Border Margin="0,0,0,16">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource AlertCardStyle}">
+                        <Setter Property="Background" Value="{StaticResource SuccessSoftBrush}" />
+                        <Setter Property="BorderBrush" Value="{StaticResource SuccessBorderBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding BackupStatusSeverity}" Value="Gelb">
+                                <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
+                                <Setter Property="BorderBrush" Value="{StaticResource WarningBorderBrush}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding BackupStatusSeverity}" Value="Rot">
+                                <Setter Property="Background" Value="{StaticResource DangerSoftBrush}" />
+                                <Setter Property="BorderBrush" Value="{StaticResource DangerBorderBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="34" Height="34" CornerRadius="8" Background="{StaticResource CardBrush}" Margin="0,0,12,0">
+                        <TextBlock Text="↥" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding BackupStatusSeverity}" Value="Gelb"><Setter Property="Foreground" Value="{StaticResource WarningBrush}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding BackupStatusSeverity}" Value="Rot"><Setter Property="Foreground" Value="{StaticResource DangerBrush}" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Datensicherung" Style="{StaticResource CardTitleTextStyle}" />
+                        <TextBlock Text="{Binding BackupStatusText}" Style="{StaticResource SecondaryTextStyle}" Margin="0,2,0,0"
+                                   AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16"
+                    Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="Aufträge heute" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <TextBlock Text="Produkt, Arbeitsplatz, Schicht und aktuelle Personalabdeckung" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,10" />
+                    <Grid>
+                        <DataGrid x:Name="TodayOrdersGrid" ItemsSource="{Binding TodayOrders}" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="160" MaxHeight="340">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Auftrag" Binding="{Binding OrderNumber}" Width="90" />
+                                <DataGridTextColumn Header="Produkt" Binding="{Binding Product}" Width="1.2*" />
+                                <DataGridTextColumn Header="Arbeitsplatz" Binding="{Binding WorkstationName}" Width="1.05*" />
+                                <DataGridTextColumn Header="Schicht" Binding="{Binding ShiftName}" Width="95" />
+                                <DataGridTextColumn Header="Personal" Binding="{Binding CoverageText}" Width="70" />
+                                <DataGridTemplateColumn Header="Abdeckung" Width="115">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border x:Name="CoverageChip" Style="{StaticResource SuccessChipStyle}" HorizontalAlignment="Left">
+                                                <TextBlock x:Name="CoverageText" Text="{Binding CoverageStatus}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}" />
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding CoverageStatus}" Value="Unterbesetzt"><Setter TargetName="CoverageChip" Property="Background" Value="{StaticResource DangerSoftBrush}"/><Setter TargetName="CoverageChip" Property="BorderBrush" Value="{StaticResource DangerBorderBrush}"/><Setter TargetName="CoverageText" Property="Text" Value="⚠ Unterbesetzt"/><Setter TargetName="CoverageText" Property="Foreground" Value="{StaticResource DangerBrush}"/></DataTrigger>
+                                                <DataTrigger Binding="{Binding CoverageStatus}" Value="Abgeschlossen"><Setter TargetName="CoverageText" Property="Text" Value="✓ Abgeschlossen"/></DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <Border HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360">
+                            <Border.Style>
+                                <Style TargetType="Border" BasedOn="{StaticResource EmptyStateStyle}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasItems, ElementName=TodayOrdersGrid}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock Text="Heute sind keine Aufträge geplant." Style="{StaticResource CardTitleTextStyle}" HorizontalAlignment="Center" />
+                                <TextBlock Text="Geplante Produktionsaufträge erscheinen automatisch in dieser Übersicht." Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" TextAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+                </StackPanel>
+            </Expander>
+
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using Produktionsplanung.App.Services;
@@ -5,30 +6,78 @@ using Produktionsplanung.App.Services;
 namespace Produktionsplanung.App;
 
 /// <summary>
-/// Einrichtungs-Assistent (V8): Branchenwahl beim ersten Start und jederzeit
-/// erneut aus den Einstellungen (Admin). Löscht nie Daten; Vorlagen werden
-/// nur auf Wunsch und nur für fehlende Einträge angelegt.
+/// Einrichtungs-Assistent (V11): echter Mehrschritt-Assistent mit
+/// Fortschrittsanzeige, Zurück/Weiter/Überspringen und Abbrechen.
+/// Schritte: Branche, Firma, Schichten, Qualifikationen, Stationen,
+/// Regeln, Mitarbeitende, Zusammenfassung. Alles Voreingestellte ist nur
+/// Startwert; übernommen wird erst beim Fertig-Klick, idempotent und
+/// ohne Daten zu löschen (SetupWizardService). Bestehende Installationen
+/// sehen den Assistenten nicht ungefragt; aus den Einstellungen ist er
+/// jederzeit erneut startbar (Admin).
 /// </summary>
 public partial class IndustrySetupWindow : Window
 {
-    private IndustryProfile selectedProfile = IndustryProfiles.Current;
+    private readonly SetupWizardDraft draft;
+    private int stepIndex;
+    private bool skipShifts;
+    private bool skipQualifications;
+    private bool skipStations;
+    private bool skipEmployees;
 
     public IndustrySetupWindow()
     {
         InitializeComponent();
-        var settings = AppSettingsService.Load();
-        if (!string.Equals(settings.CompanyName, "SolutionCompakt", StringComparison.OrdinalIgnoreCase))
-            CompanyNameBox.Text = settings.CompanyName;
+        draft = SetupWizardDraft.CreateDefault(IndustryProfiles.Current);
+        CompanyNameBox.Text = draft.CompanyName;
+        SiteNameBox.Text = draft.SiteName;
+        RulesOnCallCheck.IsChecked = draft.Rules.RequiresOnCall;
+        RulesCriticalCheck.IsChecked = draft.Rules.MinimumStaffCritical;
+        RulesHandoverCheck.IsChecked = draft.Rules.RequiresHandover;
+        RulesRestHoursBox.Text = draft.Rules.RestHours.ToString("0.#", CultureInfo.CurrentCulture);
+        if (draft.Stations.Count == 0)
+            draft.Stations.Add(new SetupStationDraft());
+        RefreshLists();
         RenderSelection();
+        RenderStep();
+    }
+
+    private FrameworkElement[] StepPanels => new FrameworkElement[]
+    {
+        StepBranchePanel, StepFirmaPanel, StepSchichtenPanel,
+        StepQualifikationenPanel, StepStationenPanel, StepRegelnPanel,
+        StepMitarbeitendePanel, StepZusammenfassungPanel
+    };
+
+    private void RefreshLists()
+    {
+        ShiftsList.ItemsSource = null;
+        ShiftsList.ItemsSource = draft.Shifts;
+        QualificationsList.ItemsSource = null;
+        QualificationsList.ItemsSource = draft.Qualifications;
+        StationsList.ItemsSource = null;
+        StationsList.ItemsSource = draft.Stations;
     }
 
     private void Profile_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string id })
+        if (sender is not Button { Tag: string id })
+            return;
+        var profile = IndustryProfiles.Resolve(id);
+        if (profile.Id != draft.Profile.Id)
         {
-            selectedProfile = IndustryProfiles.Resolve(id);
-            RenderSelection();
+            // Vorschläge folgen der Branche; eingegebene Stationen,
+            // Mitarbeitende und Regeln bleiben erhalten.
+            draft.RefreshSuggestions(profile);
+            draft.Rules.RequiresOnCall = draft.Rules.RequiresOnCall ||
+                profile.Id == IndustryProfiles.HospitalId;
+            draft.Rules.RequiresHandover = draft.Rules.RequiresHandover ||
+                profile.Id == IndustryProfiles.HospitalId;
+            RulesOnCallCheck.IsChecked = draft.Rules.RequiresOnCall;
+            RulesHandoverCheck.IsChecked = draft.Rules.RequiresHandover;
+            RefreshLists();
         }
+        RenderSelection();
+        RenderStationLabels();
     }
 
     private void RenderSelection()
@@ -39,15 +88,166 @@ public partial class IndustrySetupWindow : Window
     }
 
     private string Mark(string id) =>
-        selectedProfile.Id == id ? "✓ Ausgewählt" : string.Empty;
+        draft.Profile.Id == id ? "✓ Ausgewählt" : string.Empty;
 
-    private void Finish_Click(object sender, RoutedEventArgs e)
+    private void RenderStationLabels()
+    {
+        var root = StationSetup.RootLabel(draft.Profile.Id);
+        StationNameHeader.Text = $"{root} (Name)";
+        AddStationButton.Content = $"+ Weitere {root}";
+        UnitCountHeader.Text = draft.Profile.Id switch
+        {
+            IndustryProfiles.HospitalId => "Zimmer",
+            IndustryProfiles.OfficeId => "Arbeitsplätze",
+            _ => "Maschinen"
+        };
+        SubUnitCountHeader.Text = draft.Profile.Id == IndustryProfiles.HospitalId
+            ? "Betten/Zimmer"
+            : "Untereinheiten";
+        StationsHintText.Text =
+            $"{root}en erstellen Sie selbst – keine festen Beispiel-Vorlagen. " +
+            "Name, Kurzcode, Struktur und Besetzung sind Ihre Vorgaben.";
+    }
+
+    private void RenderStep()
+    {
+        var panels = StepPanels;
+        for (var i = 0; i < panels.Length; i++)
+            panels[i].Visibility = i == stepIndex
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        var step = SetupWizardSteps.All[stepIndex];
+        StepTitleText.Text = step.Title;
+        StepDescriptionText.Text = step.Description;
+        StepProgressText.Text = SetupWizardSteps.ProgressText(stepIndex);
+        StepProgressBar.Value = SetupWizardSteps.ProgressFraction(stepIndex);
+        BackButton.IsEnabled = stepIndex > 0;
+        SkipButton.Visibility = stepIndex is >= 2 and <= 6
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        NextButton.Content = stepIndex == SetupWizardSteps.Count - 1
+            ? "Fertig – Einrichtung abschliessen"
+            : "Weiter →";
+        if (step.Key == "stationen")
+            RenderStationLabels();
+        if (step.Key == "zusammenfassung")
+        {
+            SyncDraftFromInputs();
+            SummaryBox.Text = draft.SummaryText;
+        }
+    }
+
+    /// <summary>Eingaben der einfachen Schritte in den Entwurf übernehmen.</summary>
+    private void SyncDraftFromInputs()
+    {
+        draft.CompanyName = CompanyNameBox.Text;
+        draft.SiteName = SiteNameBox.Text;
+        draft.Rules.RequiresOnCall = RulesOnCallCheck.IsChecked == true;
+        draft.Rules.MinimumStaffCritical = RulesCriticalCheck.IsChecked == true;
+        draft.Rules.RequiresHandover = RulesHandoverCheck.IsChecked == true;
+        if (double.TryParse(RulesRestHoursBox.Text.Replace(',', '.'),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var restHours))
+            draft.Rules.RestHours = Math.Clamp(restHours, 0, 24);
+        draft.EmployeeNamesText = skipEmployees ? string.Empty : EmployeeNamesBox.Text;
+    }
+
+    private string? ValidateStep()
+    {
+        var key = SetupWizardSteps.All[stepIndex].Key;
+        if (key == "schichten" && !skipShifts)
+        {
+            foreach (var shift in draft.Shifts.Where(x =>
+                         x.Enabled && !string.IsNullOrWhiteSpace(x.Name)))
+            {
+                if (!shift.TryParseTimes(out _, out _))
+                    return $"Bitte Zeiten für „{shift.Name}“ als HH:mm eingeben (z. B. 07:00).";
+            }
+        }
+        if (key == "regeln" &&
+            !double.TryParse(RulesRestHoursBox.Text.Replace(',', '.'),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+            return "Bitte die Ruhezeit als Zahl in Stunden eingeben (z. B. 11).";
+        return null;
+    }
+
+    private void Next_Click(object sender, RoutedEventArgs e)
+    {
+        if (ValidateStep() is { } error)
+        {
+            MessageBox.Show(this, error, "Einrichtung",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        if (stepIndex < SetupWizardSteps.Count - 1)
+        {
+            stepIndex++;
+            RenderStep();
+            return;
+        }
+        Finish();
+    }
+
+    private void Back_Click(object sender, RoutedEventArgs e)
+    {
+        if (stepIndex <= 0)
+            return;
+        stepIndex--;
+        RenderStep();
+    }
+
+    /// <summary>
+    /// Schritt überspringen: Der Bereich wird nicht übernommen, es wird
+    /// aber auch nichts gelöscht oder verändert.
+    /// </summary>
+    private void Skip_Click(object sender, RoutedEventArgs e)
+    {
+        switch (SetupWizardSteps.All[stepIndex].Key)
+        {
+            case "schichten": skipShifts = true; break;
+            case "qualifikationen": skipQualifications = true; break;
+            case "stationen": skipStations = true; break;
+            case "mitarbeitende": skipEmployees = true; break;
+        }
+        if (stepIndex < SetupWizardSteps.Count - 1)
+        {
+            stepIndex++;
+            RenderStep();
+        }
+    }
+
+    private void AddShift_Click(object sender, RoutedEventArgs e)
+    {
+        draft.Shifts.Add(new SetupShiftDraft { Name = "Neue Schicht" });
+        RefreshLists();
+    }
+
+    private void AddQualification_Click(object sender, RoutedEventArgs e)
+    {
+        draft.Qualifications.Add(new SetupQualificationDraft { Name = string.Empty });
+        RefreshLists();
+    }
+
+    private void AddStation_Click(object sender, RoutedEventArgs e)
+    {
+        draft.Stations.Add(new SetupStationDraft());
+        RefreshLists();
+    }
+
+    private void Finish()
     {
         try
         {
-            IndustryProfileService.CompleteSetup(selectedProfile, CompanyNameBox.Text);
-            if (TemplatesCheck.IsChecked == true)
-                IndustryProfileService.ApplyTemplates(selectedProfile);
+            SyncDraftFromInputs();
+            if (skipShifts)
+                draft.Shifts.Clear();
+            if (skipQualifications)
+                draft.Qualifications.Clear();
+            if (skipStations)
+                draft.Stations.Clear();
+            var result = SetupWizardService.Apply(draft);
+            MessageBox.Show(this, result.Summary, "Einrichtung",
+                MessageBoxButton.OK, MessageBoxImage.Information);
             DialogResult = true;
             Close();
         }
@@ -61,6 +261,7 @@ public partial class IndustrySetupWindow : Window
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
+        // Abbrechen übernimmt nichts; bestehende Daten bleiben unverändert.
         DialogResult = false;
         Close();
     }

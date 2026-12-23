@@ -97,20 +97,21 @@ public partial class SettingsView : UserControl, IUnsavedChangesAware
             root.Children.Add(CreateSectionTitle("BENUTZER & ORGANISATION", "Administration und Unternehmensdaten"));
             var organisation = new WrapPanel { Margin = new Thickness(0, 8, 0, 24) };
             organisation.Children.Add(CreateCard("👤", "Benutzer & Audit", "Benutzerkonten, Rollen und Audit-Protokoll", "Einstellungen › Benutzer & Organisation › Benutzer", () => OpenArea("users")));
+            organisation.Children.Add(CreateCard("🧭", "Einrichtung & Branche", "Assistent erneut starten, Branche wechseln, Vorgaben voreinstellen", "Einstellungen › Allgemein › Einrichtung", () => ShowSettingsTab(0)));
             organisation.Children.Add(CreateCard("🏢", "Unternehmen / Werk", "Firmenname, Firmen-Code und Standort", "Einstellungen › Benutzer & Organisation › Unternehmen", () => ShowSettingsTab(0)));
             root.Children.Add(organisation);
 
             root.Children.Add(CreateSectionTitle("DATEN & SICHERHEIT", "Datenschutz, Sicherung und Wiederherstellung"));
             var data = new WrapPanel { Margin = new Thickness(0, 8, 0, 24) };
-            data.Children.Add(CreateCard("💾", "Backup & Wiederherstellung", "Backups erstellen, aufbewahren und zurückspielen", "Einstellungen › Daten & Sicherheit › Backup", () => ShowSettingsTab(1)));
-            data.Children.Add(CreateCard("🗑️", "Papierkorb", "Gelöschte Datensätze nachvollziehen und wiederherstellen", "Einstellungen › Daten & Sicherheit › Papierkorb", () => ShowSettingsTab(2)));
-            data.Children.Add(CreateCard("🔐", "Sicherheit", "Recovery-Code und automatische Sitzungssperre", "Einstellungen › Daten & Sicherheit › Sicherheit", () => ShowSettingsTab(3)));
+            data.Children.Add(CreateCard("💾", "Backup & Wiederherstellung", "Backups erstellen, aufbewahren und zurückspielen", "Einstellungen › Daten & Backup", () => ShowSettingsTab(2)));
+            data.Children.Add(CreateCard("🗑️", "Papierkorb", "Gelöschte Datensätze nachvollziehen und wiederherstellen", "Einstellungen › Papierkorb", () => ShowSettingsTab(5)));
+            data.Children.Add(CreateCard("🔐", "Sicherheit", "Recovery-Code und automatische Sitzungssperre", "Einstellungen › Sicherheit", () => ShowSettingsTab(4)));
             root.Children.Add(data);
 
             root.Children.Add(CreateSectionTitle("SYSTEM", "Export und persönliche Oberfläche"));
             var system = new WrapPanel { Margin = new Thickness(0, 8, 0, 4) };
-            system.Children.Add(CreateCard("📤", "Export", "CSV-Export und Exportverzeichnis", "Einstellungen › System › Export", () => ShowSettingsTab(4)));
-            system.Children.Add(CreateCard("🎨", "Benutzeroberfläche", "Persönliche Ansicht und Navigationsoptionen", "Einstellungen › System › Benutzeroberfläche", () => ShowSettingsTab(5)));
+            system.Children.Add(CreateCard("📤", "Export", "CSV-Export und Exportverzeichnis", "Einstellungen › Export", () => ShowSettingsTab(3)));
+            system.Children.Add(CreateCard("🎨", "Benutzeroberfläche", "Persönliche Ansicht und Navigationsoptionen", "Einstellungen › Benutzeroberfläche", () => ShowSettingsTab(1)));
             root.Children.Add(system);
         }
         else

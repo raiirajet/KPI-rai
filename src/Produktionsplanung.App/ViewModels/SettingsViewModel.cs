@@ -220,16 +220,30 @@ public partial class SettingsViewModel : ObservableObject
             mainWindow.StartGuidedTour(fromBeginning: true);
     }
 
+    /// <summary>„Erste Schritte“-Checkliste auf dem Dashboard wieder einblenden (V11).</summary>
+    [RelayCommand]
+    private void ShowFirstStepsAgain()
+    {
+        AppSettingsService.UpdateCurrentUserPreferences(
+            preferences => preferences.FirstStepsDismissed = false);
+        StatusMessage = "Die „Erste Schritte“-Checkliste wird auf dem Dashboard wieder angezeigt, solange noch Schritte offen sind.";
+    }
+
     [RelayCommand]
     private void ResetUiPreferences()
     {
         AppSettingsService.UpdateCurrentUserPreferences(preferences =>
         {
             preferences.SidebarCollapsed = false;
+            preferences.OverviewGroupCollapsed = false;
             preferences.PlanningGroupCollapsed = false;
+            preferences.PeopleGroupCollapsed = false;
+            preferences.OperationsGroupCollapsed = false;
             preferences.ProductionGroupCollapsed = false;
             preferences.MasterDataGroupCollapsed = false;
             preferences.SystemGroupCollapsed = false;
+            preferences.DashboardMoreExpanded = false;
+            preferences.FirstStepsDismissed = false;
             preferences.CalendarSelectedViewIndex = 1;
             preferences.CalendarSearchText = string.Empty;
             preferences.CalendarShowAssignments = true;

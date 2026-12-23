@@ -18,9 +18,11 @@ public partial class MainWindow : Window
     private NavigationEntry? currentNavigation;
     private EmployeeQuickCardWindow? employeeQuickCardWindow;
     private bool sidebarCollapsed;
+    private bool overviewGroupCollapsed;
     private bool planningGroupCollapsed;
+    private bool peopleGroupCollapsed;
+    private bool operationsGroupCollapsed;
     private bool productionGroupCollapsed;
-    private bool masterDataGroupCollapsed;
     private bool systemGroupCollapsed;
     private readonly DispatcherTimer inactivityTimer = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly DispatcherTimer messageTimer = new() { Interval = TimeSpan.FromSeconds(15) };
@@ -44,9 +46,13 @@ public partial class MainWindow : Window
 
         var preferences = AppSettingsService.LoadCurrentUserPreferences();
         CurrentPageHint.Visibility = preferences.ShowContextHints ? Visibility.Visible : Visibility.Collapsed;
+        overviewGroupCollapsed = preferences.OverviewGroupCollapsed;
         planningGroupCollapsed = preferences.PlanningGroupCollapsed;
+        // Alte Gruppe „Stammdaten & Personal“ geht in „Personal“ auf (V11).
+        peopleGroupCollapsed = preferences.PeopleGroupCollapsed ||
+                               preferences.MasterDataGroupCollapsed;
+        operationsGroupCollapsed = preferences.OperationsGroupCollapsed;
         productionGroupCollapsed = preferences.ProductionGroupCollapsed;
-        masterDataGroupCollapsed = preferences.MasterDataGroupCollapsed;
         systemGroupCollapsed = preferences.SystemGroupCollapsed;
         SetSidebarCollapsed(preferences.SidebarCollapsed, persist: false);
         ApplyIndustryProfile();
@@ -337,6 +343,8 @@ public partial class MainWindow : Window
     public void OpenShiftHandover(int? id = null) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.ShiftHandover, shiftHandoverId: id)); }
     public void OpenSettings() { if (SessionService.IsAdministrator) Navigate(CreateEntry(NavigationRoute.Settings)); }
     public void OpenWorkTimeCalendar() { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.WorkTimeCalendar)); }
+    public void OpenEmployees() { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.Employees)); }
+    public void OpenWorkstations() { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.Workstations)); }
     public void OpenEmployee(int employeeId) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.Employees, employeeId: employeeId)); }
     public void OpenProductionOrder(int productionOrderId) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.ProductionOrders, productionOrderId: productionOrderId)); }
 
@@ -554,10 +562,12 @@ public partial class MainWindow : Window
         FooterDetails.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         CompactFooter.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
 
-        PlanningGroupHeader.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        ProductionGroupHeader.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        MasterDataGroupHeader.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        SystemGroupHeader.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var header in new[]
+                 {
+                     OverviewGroupHeader, PlanningGroupHeader, PeopleGroupHeader,
+                     OperationsGroupHeader, ProductionGroupHeader, SystemGroupHeader
+                 })
+            header.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
 
         foreach (var button in NavigationButtons())
         {
@@ -575,6 +585,13 @@ public partial class MainWindow : Window
             AppSettingsService.UpdateCurrentUserPreferences(preferences => preferences.SidebarCollapsed = collapsed);
     }
 
+    private void ToggleOverviewGroup_Click(object sender, RoutedEventArgs e)
+    {
+        overviewGroupCollapsed = !overviewGroupCollapsed;
+        AppSettingsService.UpdateCurrentUserPreferences(preferences => preferences.OverviewGroupCollapsed = overviewGroupCollapsed);
+        ApplyGroupVisibility();
+    }
+
     private void TogglePlanningGroup_Click(object sender, RoutedEventArgs e)
     {
         planningGroupCollapsed = !planningGroupCollapsed;
@@ -589,10 +606,21 @@ public partial class MainWindow : Window
         ApplyGroupVisibility();
     }
 
-    private void ToggleMasterDataGroup_Click(object sender, RoutedEventArgs e)
+    private void TogglePeopleGroup_Click(object sender, RoutedEventArgs e)
     {
-        masterDataGroupCollapsed = !masterDataGroupCollapsed;
-        AppSettingsService.UpdateCurrentUserPreferences(preferences => preferences.MasterDataGroupCollapsed = masterDataGroupCollapsed);
+        peopleGroupCollapsed = !peopleGroupCollapsed;
+        AppSettingsService.UpdateCurrentUserPreferences(preferences =>
+        {
+            preferences.PeopleGroupCollapsed = peopleGroupCollapsed;
+            preferences.MasterDataGroupCollapsed = peopleGroupCollapsed;
+        });
+        ApplyGroupVisibility();
+    }
+
+    private void ToggleOperationsGroup_Click(object sender, RoutedEventArgs e)
+    {
+        operationsGroupCollapsed = !operationsGroupCollapsed;
+        AppSettingsService.UpdateCurrentUserPreferences(preferences => preferences.OperationsGroupCollapsed = operationsGroupCollapsed);
         ApplyGroupVisibility();
     }
 
@@ -680,30 +708,49 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Klare Struktur (V11): Übersicht · Planung · Personal · Betrieb
+    /// (Stationen/Teams/Linien) · Produktion (nur Produktionsprofil) ·
+    /// Verwaltung. Sichtbarkeit folgt NavigationStructure; Berechtigungen
+    /// (IsEnabled) und Profil-Sichtbarkeit bleiben wie bisher.
+    /// </summary>
     private void ApplyGroupVisibility()
     {
         var profile = IndustryProfiles.Current;
-        ApplyGroup(PlanningGroupHeader, "ÜBERSICHT & PLANUNG", planningGroupCollapsed,
-            DashboardButton, PlanningCalendarButton, OnCallCalendarButton, WhatIfPlanningButton, WorkTimeCalendarButton);
+        ApplyGroup(OverviewGroupHeader, "ÜBERSICHT", overviewGroupCollapsed,
+            DashboardButton, AnalyticsButton);
+        ApplyGroup(PlanningGroupHeader, "PLANUNG", planningGroupCollapsed,
+            PlanningCalendarButton, OnCallCalendarButton, ShiftHandoverButton,
+            WhatIfPlanningButton, WorkTimeCalendarButton);
         // Pikett-Kalender (V9): Spital-Profil oder Admin zum Testen.
-        if (profile.Id != IndustryProfiles.HospitalId && !SessionService.IsAdministrator)
+        if (!NavigationStructure.IsButtonVisible(
+                nameof(OnCallCalendarButton), profile, SessionService.IsAdministrator))
             OnCallCalendarButton.Visibility = Visibility.Collapsed;
-        ApplyGroup(ProductionGroupHeader, profile.OperationsGroupTitle, productionGroupCollapsed,
-            ShiftHandoverButton, AnalyticsButton);
-        // Produktionsmodule nur im Produktionsprofil zeigen; sonst bleiben die
-        // Daten bestehen, die Einträge sind aber ausgeblendet.
-        var productionVisibility = profile.ShowProductionModules && (sidebarCollapsed || !productionGroupCollapsed)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        foreach (var button in new[]
-                 {
-                     ProductionOrdersButton, ManufacturingControlButton,
-                     ProductionActualButton, BatchesButton, ArticlesButton
-                 })
-            button.Visibility = productionVisibility;
-        // ArticlesButton wird oben über das Branchenprofil gesteuert.
-        ApplyGroup(MasterDataGroupHeader, "STAMMDATEN & PERSONAL", masterDataGroupCollapsed,
-            EmployeesButton, WorkstationsButton, AbsencesButton);
+        ApplyGroup(PeopleGroupHeader, "PERSONAL", peopleGroupCollapsed,
+            EmployeesButton, AbsencesButton);
+        ApplyGroup(OperationsGroupHeader,
+            NavigationStructure.OperationsTitle(profile.Id), operationsGroupCollapsed,
+            WorkstationsButton);
+        // Produktions-Gruppe nur im Produktionsprofil; sonst bleiben die
+        // Daten bestehen, Gruppe und Einträge sind aber ausgeblendet.
+        if (profile.ShowProductionModules)
+        {
+            ProductionGroupHeader.Visibility = sidebarCollapsed
+                ? Visibility.Collapsed : Visibility.Visible;
+            ApplyGroup(ProductionGroupHeader, "PRODUKTION", productionGroupCollapsed,
+                ProductionOrdersButton, ManufacturingControlButton,
+                ProductionActualButton, BatchesButton, ArticlesButton);
+        }
+        else
+        {
+            ProductionGroupHeader.Visibility = Visibility.Collapsed;
+            foreach (var button in new[]
+                     {
+                         ProductionOrdersButton, ManufacturingControlButton,
+                         ProductionActualButton, BatchesButton, ArticlesButton
+                     })
+                button.Visibility = Visibility.Collapsed;
+        }
         ApplyGroup(SystemGroupHeader, "VERWALTUNG", systemGroupCollapsed,
             UserAdminButton, SettingsButton);
     }

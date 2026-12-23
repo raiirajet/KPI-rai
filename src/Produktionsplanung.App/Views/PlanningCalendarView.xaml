@@ -206,7 +206,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock Text="Planungskalender" Style="{StaticResource PageTitleTextStyle}" />
+                <TextBlock Text="Planung" Style="{StaticResource PageTitleTextStyle}" />
                 <TextBlock Text="{Binding HeaderText}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,3,0,0" />
             </StackPanel>
             <WrapPanel Grid.Column="1" VerticalAlignment="Center" MaxWidth="720">

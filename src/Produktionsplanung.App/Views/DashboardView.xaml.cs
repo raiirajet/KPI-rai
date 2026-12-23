@@ -33,6 +33,20 @@ public partial class DashboardView : UserControl
     private void OpenActual_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenProductionActual();
     private void OpenDayPlanning_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenDayPlanning(DateTime.Today);
     private void OpenHandover_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenShiftHandover();
+    private void OpenWorkstations_Click(object sender, RoutedEventArgs e) => HostWindow?.OpenWorkstations();
+
+    /// <summary>„Erste Schritte“-Checkliste (V11): Aktion je Punkt öffnen.</summary>
+    private void FirstStep_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string route })
+            return;
+        switch (route)
+        {
+            case "Workstations": HostWindow?.OpenWorkstations(); break;
+            case "Employees": HostWindow?.OpenEmployees(); break;
+            case "Planning": HostWindow?.OpenPlanningCalendar(); break;
+        }
+    }
 
     private void DailyMetric_Click(object sender, RoutedEventArgs e)
     {

@@ -76,6 +76,18 @@ public partial class DashboardViewModel : ObservableObject
     public bool ShowNonProductionOverview => !ShowProductionModules;
 
     [ObservableProperty] private string dashboardSubtitle = string.Empty;
+
+    // Klare Struktur (V11): Kopfzeile mit Datum, Profil und einem Satz zum
+    // wichtigsten Status; „Mehr anzeigen“ standardmässig eingeklappt;
+    // „Erste Schritte“-Checkliste für neue Nutzer.
+    [ObservableProperty] private string headerLine = string.Empty;
+    [ObservableProperty] private string statusSentence = string.Empty;
+    [ObservableProperty] private bool moreSectionsExpanded;
+    private bool moreSectionsInitialized;
+    public ObservableCollection<FirstStepItem> FirstStepItems { get; } = new();
+    [ObservableProperty] private bool showFirstSteps;
+    [ObservableProperty] private string firstStepsProgress = string.Empty;
+    [ObservableProperty] private string firstStepsTitle = "Erste Schritte";
     [ObservableProperty] private string conflictSubtitle = string.Empty;
 
     /// <summary>„Nur Probleme“ in den Besetzungslisten; im Dashboard standardmässig an.</summary>
@@ -124,7 +136,24 @@ public partial class DashboardViewModel : ObservableObject
         foreach (var id in preferences.DashboardStaffingCollapsedIds)
             staffingCollapsedOverrides.Add(id);
         onlyProblemsInitialized = true;
+        MoreSectionsExpanded = preferences.DashboardMoreExpanded;
+        moreSectionsInitialized = true;
         Load();
+    }
+
+    partial void OnMoreSectionsExpandedChanged(bool value)
+    {
+        if (moreSectionsInitialized)
+            AppSettingsService.UpdateCurrentUserPreferences(
+                preferences => preferences.DashboardMoreExpanded = value);
+    }
+
+    [RelayCommand]
+    private void DismissFirstSteps()
+    {
+        AppSettingsService.UpdateCurrentUserPreferences(
+            preferences => preferences.FirstStepsDismissed = true);
+        ShowFirstSteps = false;
     }
 
     partial void OnShowProductionModulesChanged(bool value) =>
@@ -306,6 +335,7 @@ public partial class DashboardViewModel : ObservableObject
         ConflictSubtitle = ShowProductionModules
             ? "Engpässe, Qualifikationen, Abwesenheiten und überfällige Aufträge"
             : "Engpässe, Qualifikationen, Abwesenheiten und kritische Übergaben";
+        HeaderLine = $"{today:dddd, dd.MM.yyyy} · {profile.DisplayName}";
 
         using var db = new AppDbContext();
         ProductionScheduleService.EnsureMissingRunSlots(db);
@@ -427,8 +457,29 @@ public partial class DashboardViewModel : ObservableObject
               $"Abgeschlossen {CompletedOrdersToday} · Unterbesetzte Aufträge {UnderstaffedOrders}"
             : $"Aktiv {ActiveEmployees} · Verfügbar {AvailableEmployees} · Eingeplant {PlannedEmployees} · " +
               $"Offene Übergaben {OpenHandovers} · Kritische Übergaben {CriticalHandovers}";
+        StatusSentence = DashboardSections.StatusSentence(
+            CriticalProblems, OpenProblems, UnderstaffedRoots, PersonnelCoveragePercent);
+        UpdateFirstSteps(db, profile);
         ApplyProblemFilter();
         LastUpdatedText = $"Aktualisiert: {DateTime.Now:HH:mm}";
+    }
+
+    private void UpdateFirstSteps(AppDbContext db, IndustryProfile profile)
+    {
+        var preferences = AppSettingsService.LoadCurrentUserPreferences();
+        var state = FirstSteps.Build(
+            hasStations: db.Workstations.Any(x => x.ParentWorkstationId == null && x.IsActive),
+            hasEmployees: db.Employees.Any(x => x.IsActive),
+            hasShifts: db.Shifts.Any(),
+            hasAssignments: db.PlanningAssignments.Any(),
+            dismissed: preferences.FirstStepsDismissed,
+            rootLabel: StationSetup.RootLabel(profile.Id));
+        FirstStepItems.Clear();
+        foreach (var item in state.Items)
+            FirstStepItems.Add(item);
+        ShowFirstSteps = state.ShowChecklist;
+        FirstStepsProgress = state.ProgressText;
+        FirstStepsTitle = $"Erste Schritte · {state.ProgressText}";
     }
 
     private void UpdateBackupStatus()

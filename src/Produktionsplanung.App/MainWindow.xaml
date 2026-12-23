@@ -214,26 +214,34 @@
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="NavigationPanel">
-                        <Button x:Name="PlanningGroupHeader" Content="ÜBERSICHT &amp; PLANUNG" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="TogglePlanningGroup_Click" Margin="0,3" />
+                        <!-- Klare Struktur (V11): eine Gruppe pro Arbeitsbereich.
+                             Übersicht · Planung · Personal · Betrieb (Stationen/
+                             Teams/Linien) · Produktion (nur Produktionsprofil) ·
+                             Verwaltung. Gruppen einklappbar, aktive Ansicht markiert. -->
+                        <Button x:Name="OverviewGroupHeader" Content="ÜBERSICHT" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="ToggleOverviewGroup_Click" Margin="0,3" />
                         <Button x:Name="DashboardButton" Tag="&#xE80F;" Content="Dashboard" ToolTip="Dashboard" CommandParameter="#60A5FA" Style="{StaticResource NavButtonStyle}" Click="ShowDashboard_Click" />
+                        <Button x:Name="AnalyticsButton" Tag="&#xE9D9;" Content="Auswertungen / KPIs" ToolTip="Auswertungen / KPIs" CommandParameter="#818CF8" Style="{StaticResource NavButtonStyle}" Click="ShowAnalytics_Click" />
+
+                        <Button x:Name="PlanningGroupHeader" Content="PLANUNG" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="TogglePlanningGroup_Click" Margin="0,12,0,3" />
                         <Button x:Name="PlanningCalendarButton" Tag="&#xE787;" Content="Planung" ToolTip="Planung · Tag, Woche und Monat" CommandParameter="#A78BFA" Style="{StaticResource NavButtonStyle}" Click="ShowPlanningCalendar_Click" />
                         <Button x:Name="OnCallCalendarButton" Tag="&#xE823;" Content="Pikett-Kalender" ToolTip="Pikett-Kalender" CommandParameter="#F472B6" Style="{StaticResource NavButtonStyle}" Click="ShowOnCallCalendar_Click" />
+                        <Button x:Name="ShiftHandoverButton" Tag="&#xE8AB;" Content="Schichtübergabe" ToolTip="Offene Schichtübergaben" CommandParameter="#EF4444" Style="{StaticResource NavButtonStyle}" Click="ShowShiftHandover_Click" />
                         <Button x:Name="WhatIfPlanningButton" Tag="&#xE9D9;" Content="What-if-Simulation" ToolTip="Personalengpässe simulieren" CommandParameter="#8B5CF6" Style="{StaticResource NavButtonStyle}" Click="ShowWhatIfPlanning_Click" />
                         <Button x:Name="WorkTimeCalendarButton" Tag="&#xE823;" Content="Arbeitszeit / Betrieb" ToolTip="Arbeitszeit / Betrieb" CommandParameter="#22D3EE" Style="{StaticResource NavButtonStyle}" Click="ShowWorkTimeCalendar_Click" />
 
+                        <Button x:Name="PeopleGroupHeader" Content="PERSONAL" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="TogglePeopleGroup_Click" Margin="0,12,0,3" />
+                        <Button x:Name="EmployeesButton" Tag="&#xE716;" Content="Mitarbeitende &amp; Skills" ToolTip="Mitarbeiter &amp; Skills" CommandParameter="#FB7185" Style="{StaticResource NavButtonStyle}" Click="ShowEmployees_Click" />
+                        <Button x:Name="AbsencesButton" Tag="&#xE8D4;" Content="Abwesenheiten" ToolTip="Abwesenheiten" CommandParameter="#C084FC" Style="{StaticResource NavButtonStyle}" Click="ShowAbsences_Click" />
+
+                        <Button x:Name="OperationsGroupHeader" Content="BETRIEB" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="ToggleOperationsGroup_Click" Margin="0,12,0,3" />
+                        <Button x:Name="WorkstationsButton" Tag="&#xE713;" Content="Arbeitsplätze / Schichten" ToolTip="Arbeitsplätze &amp; Schichten" CommandParameter="#38BDF8" Style="{StaticResource NavButtonStyle}" Click="ShowWorkstations_Click" />
+
                         <Button x:Name="ProductionGroupHeader" Content="PRODUKTION" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="ToggleProductionGroup_Click" Margin="0,12,0,3" />
-                        <Button x:Name="BatchesButton" Tag="&#xE8B7;" Content="Abgeschlossene Chargen" ToolTip="Abgeschlossene Chargen" CommandParameter="#FBBF24" Style="{StaticResource NavButtonStyle}" Click="ShowBatches_Click" />
                         <Button x:Name="ProductionOrdersButton" Tag="&#xE8A5;" Content="Produktionsaufträge" ToolTip="Produktionsaufträge" CommandParameter="#FB923C" Style="{StaticResource NavButtonStyle}" Click="ShowProductionOrders_Click" />
                         <Button x:Name="ManufacturingControlButton" Tag="&#xE7F8;" Content="Auftragscockpit" ToolTip="Auftragscockpit · Status, Arbeitskarten und Abschluss" CommandParameter="#F87171" Style="{StaticResource NavButtonStyle}" Click="ShowManufacturingControl_Click" />
                         <Button x:Name="ProductionActualButton" Tag="&#xE9D2;" Content="Ist-Produktion / OEE" ToolTip="Ist-Produktion, Ausschuss und OEE" CommandParameter="#34D399" Style="{StaticResource NavButtonStyle}" Click="ShowProductionActual_Click" />
-                        <Button x:Name="ShiftHandoverButton" Tag="&#xE8AB;" Content="Schichtübergabe" ToolTip="Offene Schichtübergaben" CommandParameter="#EF4444" Style="{StaticResource NavButtonStyle}" Click="ShowShiftHandover_Click" />
-                        <Button x:Name="AnalyticsButton" Tag="&#xE9D9;" Content="Auswertungen / KPIs" ToolTip="Auswertungen / KPIs" CommandParameter="#818CF8" Style="{StaticResource NavButtonStyle}" Click="ShowAnalytics_Click" />
-
-                        <Button x:Name="MasterDataGroupHeader" Content="STAMMDATEN &amp; PERSONAL" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="ToggleMasterDataGroup_Click" Margin="0,12,0,3" />
+                        <Button x:Name="BatchesButton" Tag="&#xE8B7;" Content="Abgeschlossene Chargen" ToolTip="Abgeschlossene Chargen" CommandParameter="#FBBF24" Style="{StaticResource NavButtonStyle}" Click="ShowBatches_Click" />
                         <Button x:Name="ArticlesButton" Tag="&#xE8EC;" Content="Artikel &amp; Chargen" ToolTip="Artikel &amp; Chargen" CommandParameter="#2DD4BF" Style="{StaticResource NavButtonStyle}" Click="ShowArticles_Click" />
-                        <Button x:Name="EmployeesButton" Tag="&#xE716;" Content="Mitarbeitende &amp; Skills" ToolTip="Mitarbeiter &amp; Skills" CommandParameter="#F472B6" Style="{StaticResource NavButtonStyle}" Click="ShowEmployees_Click" />
-                        <Button x:Name="WorkstationsButton" Tag="&#xE713;" Content="Arbeitsplätze / Schichten" ToolTip="Arbeitsplätze &amp; Schichten" CommandParameter="#38BDF8" Style="{StaticResource NavButtonStyle}" Click="ShowWorkstations_Click" />
-                        <Button x:Name="AbsencesButton" Tag="&#xE8D4;" Content="Abwesenheiten" ToolTip="Abwesenheiten" CommandParameter="#C084FC" Style="{StaticResource NavButtonStyle}" Click="ShowAbsences_Click" />
 
                         <Button x:Name="SystemGroupHeader" Content="VERWALTUNG" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="ToggleSystemGroup_Click" Margin="0,12,0,3" />
                         <Button x:Name="UserAdminButton" Tag="&#xE77B;" Content="Benutzer &amp; Audit" ToolTip="Benutzerverwaltung und Audit-Log" CommandParameter="#FACC15" Style="{StaticResource NavButtonStyle}" Click="ShowUserAdmin_Click" />
@@ -300,9 +308,7 @@
                         </Border>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0"
                                     ToolTip="Branchenprofil – nur Admin kann wechseln. Daten bleiben erhalten.">
-                            <TextBlock Text="Branche:" VerticalAlignment="Center" Margin="0,0,6,0"
-                                       Foreground="{StaticResource MutedTextBrush}" FontSize="11" />
-                            <ComboBox x:Name="IndustryProfileCombo" Width="170" Height="38"
+                            <ComboBox x:Name="IndustryProfileCombo" Width="150" Height="38"
                                       DisplayMemberPath="DisplayName"
                                       SelectionChanged="IndustryProfileCombo_SelectionChanged"
                                       AutomationProperties.Name="Branchenprofil wechseln" />

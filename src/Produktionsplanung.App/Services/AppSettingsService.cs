@@ -20,6 +20,13 @@ public sealed class AppSettings
     // null = bestehende Installation aus einer Version ohne dieses Feld,
     // gilt als eingerichtet und sieht den Assistenten nicht.
     public bool? IndustrySetupCompleted { get; set; }
+
+    // Regel-Standards aus dem Einrichtungs-Assistenten (V11): Startwerte für
+    // neue Stationen, jederzeit im Assistenten oder an der Station änderbar.
+    public bool DefaultRequiresOnCall { get; set; }
+    public double DefaultRestHours { get; set; } = 11;
+    public bool DefaultMinimumStaffCritical { get; set; } = true;
+    public bool DefaultRequiresHandover { get; set; }
     public string DefaultBackupDirectory { get; set; } = AppPaths.IsPortableMode ? "Backups" : AppPaths.BackupsDirectory;
     public string DefaultExportDirectory { get; set; } = AppPaths.IsPortableMode ? "Exports" : AppPaths.ExportsDirectory;
     public bool AutoBackupOnExit { get; set; } = true;
@@ -138,6 +145,15 @@ public sealed class UserUiPreferences
     // (Problem-Ebenen auf, OK-Ebenen zu).
     public List<int> DashboardStaffingExpandedIds { get; set; } = new();
     public List<int> DashboardStaffingCollapsedIds { get; set; } = new();
+
+    // Klare Struktur (V11): neue Navigationsgruppen, Dashboard-„Mehr
+    // anzeigen“ (standardmässig eingeklappt) und weggeklickte
+    // „Erste Schritte“-Checkliste (in den Einstellungen wieder einblendbar).
+    public bool OverviewGroupCollapsed { get; set; }
+    public bool PeopleGroupCollapsed { get; set; }
+    public bool OperationsGroupCollapsed { get; set; }
+    public bool DashboardMoreExpanded { get; set; }
+    public bool FirstStepsDismissed { get; set; }
     public int AppTourLastShownVersion { get; set; }
     public int AppTourCompletedVersion { get; set; }
 }

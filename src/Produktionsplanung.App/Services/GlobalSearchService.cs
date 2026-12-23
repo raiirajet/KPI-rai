@@ -50,11 +50,11 @@ internal static class GlobalSearchService
         Entry("👤", "Benutzer & Audit", "Benutzerkonten, Rollen und Audit-Protokoll", "Administration", "Einstellungen › Benutzer & Organisation › Benutzer", "users", admin: true, keywords: "benutzer user rolle audit protokoll konto"),
 
         Setting("🏢", "Unternehmen / Werk", "Firmenname, Firmen-Code und Standort", "Einstellungen › Benutzer & Organisation › Unternehmen", 0, "firma firmenname company standort werk code registrierung"),
-        Setting("💾", "Backup & Wiederherstellung", "Sicherungen erstellen und zurückspielen", "Einstellungen › Daten & Sicherheit › Backup", 1, "backup sicherung wiederherstellen restore datenordner automatisch"),
-        Setting("🗑️", "Papierkorb", "Gelöschte Datensätze prüfen und wiederherstellen", "Einstellungen › Daten & Sicherheit › Papierkorb", 2, "papierkorb gelöscht löschen restore wiederherstellen recycle"),
-        Setting("🔐", "Sicherheit", "Recovery-Code und automatische Sitzungssperre", "Einstellungen › Daten & Sicherheit › Sicherheit", 3, "sicherheit recovery code sitzung sperre autolock passwort"),
-        Setting("📤", "Export", "CSV-Export und Exportverzeichnis", "Einstellungen › System › Export", 4, "export csv excel trennzeichen utf8 ordner daten"),
-        Setting("🎨", "Benutzeroberfläche", "Persönliche Ansicht und Navigationsoptionen", "Einstellungen › System › Benutzeroberfläche", 5, "oberfläche ui sidebar navigation ansicht zurücksetzen benutzeroberfläche")
+        Setting("💾", "Backup & Wiederherstellung", "Sicherungen erstellen und zurückspielen", "Einstellungen › Daten & Backup", 2, "backup sicherung wiederherstellen restore datenordner automatisch"),
+        Setting("🗑️", "Papierkorb", "Gelöschte Datensätze prüfen und wiederherstellen", "Einstellungen › Papierkorb", 5, "papierkorb gelöscht löschen restore wiederherstellen recycle"),
+        Setting("🔐", "Sicherheit", "Recovery-Code und automatische Sitzungssperre", "Einstellungen › Sicherheit", 4, "sicherheit recovery code sitzung sperre autolock passwort"),
+        Setting("📤", "Export", "CSV-Export und Exportverzeichnis", "Einstellungen › Export", 3, "export csv excel trennzeichen utf8 ordner daten"),
+        Setting("🎨", "Benutzeroberfläche", "Persönliche Ansicht und Navigationsoptionen", "Einstellungen › Benutzeroberfläche", 1, "oberfläche ui sidebar navigation ansicht zurücksetzen benutzeroberfläche")
     };
 
     public static IReadOnlyList<GlobalSearchResult> Search(string? query, int maxResults = 10)

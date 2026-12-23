@@ -105,7 +105,9 @@ internal static partial class Program
             ("Industry profile switch is lossless and setup flag distinguishes new installs", IndustryProfileSwitchAndSetup),
             ("Industry rules warn on minimum staffing, on-call, rest time and homeoffice", IndustryRulesWarnings),
             ("On-call calendar month, gaps, fairness and rest warnings", OnCallCalendarMonthGapsAndFairness),
-            ("Station setup with own definitions, structure and rules", StationSetupOwnDefinitions)
+            ("Station setup with own definitions, structure and rules", StationSetupOwnDefinitions),
+            ("Clear structure navigation, dashboard sections and first steps", ClearStructureNavigationDashboardAndFirstSteps),
+            ("Setup wizard applies presets idempotently and skippable", SetupWizardApplyIdempotentAndSkippable)
         };
         var failed = 0;
         var failedNames = new List<string>();
