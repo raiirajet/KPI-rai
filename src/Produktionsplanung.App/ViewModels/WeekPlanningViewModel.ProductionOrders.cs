@@ -12,7 +12,7 @@ public partial class WeekPlanningViewModel
     /// <summary>Auftragsabdeckung nur Produktion (V16).</summary>
     public bool ShowProductionModules =>
         IndustryProfiles.Current.Id == IndustryProfiles.ProductionId;
-    public string PlanningTitle => NavigationStructure.WeekPlanningLabel;
+    public string PlanningTitle => NavigationStructure.WeekPlanningLabel(IndustryProfiles.Current.Id);
 
     public void RefreshProductionOrderCoverage()
     {

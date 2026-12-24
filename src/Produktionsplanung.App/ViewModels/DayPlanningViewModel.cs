@@ -13,7 +13,7 @@ public partial class DayPlanningViewModel : ObservableObject
     /// <summary>Auftragsabdeckung/Auto-Besetzen Auftrag nur Produktion (V16).</summary>
     public bool ShowProductionModules =>
         IndustryProfiles.Current.Id == IndustryProfiles.ProductionId;
-    public string PlanningTitle => NavigationStructure.DayPlanningLabel;
+    public string PlanningTitle => NavigationStructure.DayPlanningLabel(IndustryProfiles.Current.Id);
     public string StaffingHint => IndustryProfiles.Current.Id switch
     {
         IndustryProfiles.HospitalId => "Mitarbeiter auf Station/Zimmer ziehen oder unten Einsatz erfassen.",
