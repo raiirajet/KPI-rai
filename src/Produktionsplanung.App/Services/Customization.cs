@@ -388,9 +388,9 @@ public static class AutoStaffingPlanner
                         var level = person.QualificationLevels.TryGetValue(slot.RequiredQualificationId.Value, out var l) ? l : 0;
                         if (level < Math.Max(1, slot.RequiredLevel)) continue;
                     }
-                    var intervals = person.ExistingIntervals
+                    List<(DateTime Start, DateTime End)> intervals = person.ExistingIntervals
                         .Concat(addedIntervals.TryGetValue(person.EmployeeId, out var added)
-                            ? added : Enumerable.Empty<(DateTime, DateTime)>())
+                            ? added : Enumerable.Empty<(DateTime Start, DateTime End)>())
                         .ToList();
                     if (intervals.Any(x => slotStart < x.End && x.Start < slotEnd)) continue;
 
