@@ -31,6 +31,10 @@ internal sealed class OnlineAccessUser
     public bool IsActive { get; init; }
     public string PasswordHash { get; init; } = string.Empty;
     public string PasswordSalt { get; init; } = string.Empty;
+    public DateTime? LastLoginAtUtc { get; init; }
+    public bool MustChangePassword { get; init; }
+    public DateTime? TemporaryPasswordExpiresAtUtc { get; init; }
+    public DateTime? PasswordChangedAtUtc { get; init; }
 }
 
 public static class OnlineAccessSyncService
@@ -225,7 +229,11 @@ public static class OnlineAccessSyncService
                 Role = x.Role,
                 IsActive = x.IsActive,
                 PasswordHash = x.PasswordHash,
-                PasswordSalt = x.PasswordSalt
+                PasswordSalt = x.PasswordSalt,
+                LastLoginAtUtc = x.LastLoginAtUtc,
+                MustChangePassword = x.MustChangePassword,
+                TemporaryPasswordExpiresAtUtc = x.TemporaryPasswordExpiresAtUtc,
+                PasswordChangedAtUtc = x.PasswordChangedAtUtc
             }).ToList()
         };
     }

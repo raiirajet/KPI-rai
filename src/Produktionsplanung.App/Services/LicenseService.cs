@@ -27,6 +27,8 @@ public static class LicenseService
     public static string SuspendedMessage =>
         $"Diese Installation wurde gesperrt. Bitte wenden Sie sich an den Administrator: {AdministratorEmail}";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    /// <summary>Tests können die Hash-Registrierung abschalten (kein Netzwerk).</summary>
+    internal static bool RecoverySyncEnabled { get; set; } = true;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public static AppSettings EnsureLocalLicenseIdentity()
@@ -264,15 +266,21 @@ public static class LicenseService
         }
     }
 
+    /// <summary>
+    /// V14: Der Recovery-Code wird nicht mehr im Klartext gespeichert oder
+    /// synchronisiert. Er gilt nur auf diesem PC (lokaler Hash in den
+    /// Einstellungen) und wird nirgends angezeigt. Für einen Reset ohne Code
+    /// erzeugt ein Administrator bzw. die Lizenzverwaltung ein temporäres
+    /// Passwort. Ein früher zwischengespeicherter Klartext (Pending) wird
+    /// hier gelöscht; gesendet wird höchstens die Hash-Registrierung.
+    /// </summary>
     public static void QueueRecoveryCodeForSupportSync(string recoveryCode)
     {
-        var normalized = (recoveryCode ?? string.Empty).Trim().ToUpperInvariant();
-        if (string.IsNullOrWhiteSpace(normalized))
-            return;
-
+        // Klartext bewusst verwerfen und einen Alt-Pending-Wert löschen.
+        _ = recoveryCode;
         AppSettingsService.Update(settings =>
         {
-            settings.RecoveryCodePendingSupportSync = normalized;
+            settings.RecoveryCodePendingSupportSync = string.Empty;
         });
 
         _ = TrySyncPendingRecoveryCodeAsync();
@@ -281,19 +289,42 @@ public static class LicenseService
     public static async Task<bool> TrySyncPendingRecoveryCodeAsync(CancellationToken cancellationToken = default)
     {
         var settings = EnsureLocalLicenseIdentity();
-        var recoveryCode = settings.RecoveryCodePendingSupportSync?.Trim().ToUpperInvariant() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(recoveryCode))
+        // Altlast aus früheren Versionen: zwischengespeicherten Klartext
+        // löschen, ohne ihn noch einmal zu senden.
+        if (!string.IsNullOrWhiteSpace(settings.RecoveryCodePendingSupportSync))
+        {
+            settings = AppSettingsService.Update(value =>
+            {
+                value.RecoveryCodePendingSupportSync = string.Empty;
+            });
+        }
+
+        if (!RecoverySyncEnabled)
+            return true;
+        if (string.IsNullOrWhiteSpace(settings.RecoveryCodeHash) ||
+            string.IsNullOrWhiteSpace(settings.RecoveryCodeSalt))
+            return true;
+
+        // Hash-Registrierung nur einmal pro neu erzeugtem Code senden.
+        if (settings.RecoveryCodeCreatedAtUtc is { } createdAtUtc &&
+            settings.RecoveryCodeLastSupportSyncAtUtc is { } lastSyncAtUtc &&
+            lastSyncAtUtc >= createdAtUtc)
             return true;
 
         try
         {
+            // Nur Hash-Registrierung (kein Klartext). Ältere Server, die das
+            // nicht kennen, lehnen ab; das ist unkritisch, weil der Code nur
+            // lokal gilt und der Reset über ein temporäres Passwort läuft.
             using var response = await Http.PostAsJsonAsync(
                 settings.LicenseRecoverySyncEndpoint,
                 new
                 {
                     installationId = settings.LicenseInstallationId,
                     secret = settings.LicenseSecret,
-                    recoveryCode,
+                    recoveryCodeHash = settings.RecoveryCodeHash,
+                    recoveryCodeSalt = settings.RecoveryCodeSalt,
+                    recoveryCodeCreatedAtUtc = settings.RecoveryCodeCreatedAtUtc,
                     companyName = settings.CompanyName,
                     appVersion = CurrentVersionText()
                 },
@@ -305,15 +336,14 @@ public static class LicenseService
 
             AppSettingsService.Update(value =>
             {
-                if (string.Equals(value.RecoveryCodePendingSupportSync, recoveryCode, StringComparison.Ordinal))
-                    value.RecoveryCodePendingSupportSync = string.Empty;
+                value.RecoveryCodePendingSupportSync = string.Empty;
                 value.RecoveryCodeLastSupportSyncAtUtc = DateTime.UtcNow;
             });
             return true;
         }
         catch
         {
-            // Offline use stays possible. The pending code is retried on a later start/check.
+            // Offline use stays possible. Es wird kein Klartext zwischengespeichert.
             return false;
         }
     }

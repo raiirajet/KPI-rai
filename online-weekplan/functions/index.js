@@ -4,6 +4,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const crypto = require("crypto");
 const { userCollection } = require("./snapshot-store");
+const passwordReset = require("./password-reset");
 
 initializeApp();
 const db = getFirestore();
@@ -17,6 +18,10 @@ function cors(res) {
 
 function fail(res, status, message) {
   res.status(status).json({ error: message });
+}
+
+function failWithCode(res, status, message, code) {
+  res.status(status).json({ error: message, code });
 }
 
 function sha256(value) {
@@ -56,6 +61,142 @@ async function requireOwner(req, res) {
     fail(res, 401, "Anmeldung ist ungültig oder abgelaufen.");
     return null;
   }
+}
+
+// --- V14: temporary passwords, rate limiting, credential changes ----------
+
+function securityAttemptRef(companyCode, username) {
+  return db.collection("securityAttempts").doc(passwordReset.securityAttemptId(companyCode, username));
+}
+
+async function isLoginRateLimited(companyCode, username) {
+  try {
+    const snap = await securityAttemptRef(companyCode, username).get();
+    return snap.exists && passwordReset.isRateLimited(snap.data());
+  } catch (error) {
+    console.error(error);
+    return false;
+  }
+}
+
+async function noteLoginFailure(companyCode, username) {
+  try {
+    const ref = securityAttemptRef(companyCode, username);
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      transaction.set(ref, passwordReset.recordFailure(snap.exists ? snap.data() : null));
+    });
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function clearLoginFailures(companyCode, username) {
+  try {
+    await securityAttemptRef(companyCode, username).delete();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function rateLimitResponse(res) {
+  return failWithCode(res, 429, "Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.", "rate_limited");
+}
+
+async function revokeUserTokens(companyId, sourceUserId) {
+  try {
+    await getAuth().revokeRefreshTokens("solutioncompakt-" + companyId + "-" + String(sourceUserId));
+  } catch {
+    // Best effort: the new credentialVersion already invalidates old tokens
+    // on every server-side authorization check.
+  }
+}
+
+async function findCompanyByCode(companyCode) {
+  const snap = await db.collection("companies").where("companyCode", "==", companyCode).limit(1).get();
+  if (snap.empty) return null;
+  return { companyRef: snap.docs[0].ref, companyId: snap.docs[0].id, companyData: snap.docs[0].data() };
+}
+
+// Company for a license installation: licenses/{id}.companyId first, then
+// the licenseInstallationId binding on the company document as fallback.
+async function findCompanyForInstallation(installationId) {
+  const licenseSnap = await db.collection("licenses").doc(installationId).get();
+  const license = licenseSnap.exists ? licenseSnap.data() : null;
+  const companyId = String(license?.companyId || "").trim();
+  if (/^[A-Za-z0-9_-]{16,100}$/.test(companyId)) {
+    const companyRef = db.collection("companies").doc(companyId);
+    const companySnap = await companyRef.get();
+    if (companySnap.exists)
+      return { companyRef, companyId, companyData: companySnap.data(), license };
+  }
+  const bound = await db.collection("companies")
+    .where("licenseInstallationId", "==", installationId).limit(1).get();
+  if (!bound.empty)
+    return { companyRef: bound.docs[0].ref, companyId: bound.docs[0].id, companyData: bound.docs[0].data(), license };
+  return null;
+}
+
+async function loadCompanyUsers(companyRef, companyData) {
+  const snap = await userCollection(companyRef, companyData).get();
+  return snap.docs.map(doc => {
+    const data = doc.data();
+    return { ...data, sourceUserId: Number(data.sourceUserId) || Number(doc.id) };
+  });
+}
+
+// Applies a credential change to one user and writes the audit entry.
+// Versioned user sets: a complete new set is staged and the pointer is
+// switched transactionally (same pattern as manageUser), so a concurrent
+// change aborts instead of being overwritten. Legacy sets update the user
+// document directly inside the transaction. Returns the updated user.
+async function applyCredentialChange({ companyRef, companyData, sourceUserId, mutate, audit }) {
+  const users = await loadCompanyUsers(companyRef, companyData);
+  const target = users.find(u => u.sourceUserId === sourceUserId);
+  if (!target) return null;
+  const updatedTarget = mutate({ ...target });
+  const auditRef = companyRef.collection("passwordAudit").doc(crypto.randomUUID());
+  const auditDoc = { ...audit, sourceUserId, targetUsername: target.username || "" };
+
+  if (!companyData.activeUserVersion) {
+    const userRef = userCollection(companyRef, companyData).doc(String(sourceUserId));
+    await db.runTransaction(async transaction => {
+      const current = await transaction.get(userRef);
+      if (!current.exists ||
+          (current.data().credentialVersion || "legacy") !== (target.credentialVersion || "legacy"))
+        throw new Error("credential_conflict");
+      transaction.set(userRef, updatedTarget, { merge: true });
+      transaction.set(auditRef, auditDoc);
+    });
+    return updatedTarget;
+  }
+
+  const updated = users.map(u => u.sourceUserId === sourceUserId ? updatedTarget : u);
+  const version = crypto.randomUUID();
+  const versionRef = companyRef.collection("authUserSets").doc(version);
+  await versionRef.set({
+    snapshotKind: "authUsers", versionId: version, createdAt: FieldValue.serverTimestamp(),
+    createdBy: audit.by || "password-reset", status: "uploading", userCount: updated.length
+  });
+  await replaceCollection(versionRef.collection("users"),
+    updated.map(u => ({ ...u, id: String(u.sourceUserId) })));
+  const uploaded = await versionRef.collection("users").get();
+  if (uploaded.size !== updated.length) throw new Error("Benutzersatz unvollständig.");
+  await db.runTransaction(async transaction => {
+    const currentCompany = await transaction.get(companyRef);
+    if (currentCompany.data()?.activeUserVersion !== companyData.activeUserVersion)
+      throw new Error("credential_conflict");
+    transaction.set(companyRef.collection("authUserSets").doc(companyData.activeUserVersion), {
+      status: "superseded", supersededAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    transaction.set(versionRef, { status: "active", completedAt: FieldValue.serverTimestamp() }, { merge: true });
+    transaction.set(companyRef, {
+      activeUserVersion: version, authUsersUpdatedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    transaction.set(auditRef, auditDoc);
+  });
+  return updatedTarget;
 }
 
 // Authorization is checked against current server data, not only long-lived token claims.
@@ -126,38 +267,48 @@ exports.login = onRequest({ region: "europe-west1" }, async (req, res) => {
     const password = String(req.body?.password || "");
     if (!companyCode || !username || !password)
       return fail(res, 400, "Firmen-Code, Benutzername und Passwort erforderlich.");
+    if (await isLoginRateLimited(companyCode, username)) return rateLimitResponse(res);
 
-    const companySnap = await db.collection("companies")
-      .where("companyCode", "==", companyCode)
-      .limit(1)
-      .get();
-    if (companySnap.empty) return fail(res, 401, "Anmeldung nicht möglich.");
+    const failLogin = async () => {
+      await noteLoginFailure(companyCode, username);
+      return fail(res, 401, "Anmeldung nicht möglich.");
+    };
 
-    const companyDoc = companySnap.docs[0];
-    const companyId = companyDoc.id;
-    const companyData = companyDoc.data();
-    if (companyData.isActive === false) return fail(res, 401, "Anmeldung nicht möglich.");
+    const found = await findCompanyByCode(companyCode);
+    if (!found) return failLogin();
+    const { companyRef, companyId, companyData } = found;
+    if (companyData.isActive === false) return failLogin();
 
-    const currentCompany = await activeCompany(companyDoc.ref);
+    const currentCompany = await activeCompany(companyRef);
     if (!currentCompany)
       return fail(res, 401, "Online-Zugang ist nicht freigeschaltet.");
 
-    const snap = await userCollection(companyDoc.ref, currentCompany)
+    const snap = await userCollection(companyRef, currentCompany)
       .where("usernameNormalized", "==", username)
       .limit(1)
       .get();
 
-    if (snap.empty) return fail(res, 401, "Anmeldung nicht möglich.");
+    if (snap.empty) return failLogin();
 
     const data = snap.docs[0].data();
     if (data.isActive !== true || !data.passwordHash || !data.passwordSalt)
-      return fail(res, 401, "Anmeldung nicht möglich.");
+      return failLogin();
 
-    const expected = Buffer.from(data.passwordHash, "base64");
-    const salt = Buffer.from(data.passwordSalt, "base64");
-    const actual = crypto.pbkdf2Sync(password, salt, 150000, expected.length, "sha256");
-    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual))
-      return fail(res, 401, "Anmeldung nicht möglich.");
+    if (!passwordReset.verifyPassword(password, data.passwordHash, data.passwordSalt))
+      return failLogin();
+
+    // Correct credential from here on: do not count towards the rate limit.
+    await clearLoginFailures(companyCode, username);
+    const mustChangePassword = data.mustChangePassword === true;
+    const temporaryPasswordExpiresAtUtc = passwordReset.toIsoOrNull(data.temporaryPasswordExpiresAtUtc);
+    if (passwordReset.isTemporaryPasswordExpired(data))
+      return failWithCode(res, 401, passwordReset.TEMPORARY_PASSWORD_EXPIRED_MESSAGE, "temporary_password_expired");
+
+    try {
+      await snap.docs[0].ref.set({ lastLoginAtUtc: new Date().toISOString() }, { merge: true });
+    } catch (error) {
+      console.error(error);
+    }
 
     const uid = "solutioncompakt-" + companyId + "-" + String(data.sourceUserId);
     const customToken = await getAuth().createCustomToken(uid, {
@@ -167,13 +318,183 @@ exports.login = onRequest({ region: "europe-west1" }, async (req, res) => {
       displayName: data.displayName || data.username || username,
       sourceUserId: data.sourceUserId,
       companyId,
-      companyCode
+      companyCode,
+      mustChangePassword
     });
 
-    res.json({ customToken });
+    res.json({ customToken, mustChangePassword, temporaryPasswordExpiresAtUtc });
   } catch (error) {
     console.error(error);
     fail(res, 500, "Anmeldung konnte nicht verarbeitet werden.");
+  }
+});
+
+exports.adminCompanyUsers = onRequest({ region: "europe-west1" }, async (req, res) => {
+  cors(res);
+  if (req.method === "OPTIONS") return res.status(204).send("");
+  if (req.method !== "POST") return fail(res, 405, "Method not allowed.");
+  const claims = await requireOwner(req, res);
+  if (!claims) return;
+
+  try {
+    const installationId = String(req.body?.installationId || "").trim();
+    if (!validInstallationId(installationId))
+      return fail(res, 400, "Ungültige Installationskennung.");
+
+    const found = await findCompanyForInstallation(installationId);
+    if (!found) return res.json({ ok: true, company: null, users: [] });
+
+    const users = (await loadCompanyUsers(found.companyRef, found.companyData))
+      .map(passwordReset.publicUser)
+      .sort((a, b) => String(a.username).localeCompare(String(b.username), "de"));
+    res.json({
+      ok: true,
+      company: {
+        companyId: found.companyId,
+        companyCode: found.companyData.companyCode || found.license?.companyCode || null,
+        companyName: found.companyData.companyName || found.license?.companyName || ""
+      },
+      users
+    });
+  } catch (error) {
+    console.error(error);
+    fail(res, 500, "Benutzer konnten nicht geladen werden.");
+  }
+});
+
+exports.adminResetUserPassword = onRequest({ region: "europe-west1" }, async (req, res) => {
+  cors(res);
+  if (req.method === "OPTIONS") return res.status(204).send("");
+  if (req.method !== "POST") return fail(res, 405, "Method not allowed.");
+  const claims = await requireOwner(req, res);
+  if (!claims) return;
+
+  try {
+    const installationId = String(req.body?.installationId || "").trim();
+    const sourceUserId = Number(req.body?.sourceUserId);
+    if (!validInstallationId(installationId) || !Number.isInteger(sourceUserId) || sourceUserId < 1)
+      return fail(res, 400, "Installation und Benutzer sind erforderlich.");
+
+    const found = await findCompanyForInstallation(installationId);
+    if (!found) return fail(res, 404, "Für diese Installation ist noch keine Firma synchronisiert.");
+
+    const users = await loadCompanyUsers(found.companyRef, found.companyData);
+    const target = users.find(u => u.sourceUserId === sourceUserId);
+    if (!target) return fail(res, 404, "Benutzer nicht gefunden.");
+    if (target.isActive !== true)
+      return fail(res, 409, "Für einen inaktiven Benutzer kann kein Passwort zurückgesetzt werden.");
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expiresAtUtc = passwordReset.temporaryPasswordExpiresAt(now);
+    const temporaryPassword = passwordReset.generateTemporaryPassword();
+    const credentials = passwordReset.hashPassword(temporaryPassword);
+    const by = String(claims.email || OWNER_EMAIL);
+
+    let updated;
+    try {
+      updated = await applyCredentialChange({
+        companyRef: found.companyRef,
+        companyData: found.companyData,
+        sourceUserId,
+        mutate: user => ({
+          ...user,
+          ...credentials,
+          mustChangePassword: true,
+          temporaryPasswordExpiresAtUtc: expiresAtUtc,
+          passwordChangedAtUtc: nowIso,
+          passwordResetAtUtc: nowIso,
+          passwordResetBy: by
+        }),
+        audit: { action: "admin_password_reset", by, atUtc: nowIso }
+      });
+    } catch (error) {
+      if (error.message === "credential_conflict")
+        return fail(res, 409, "Die Benutzerliste wurde gleichzeitig geändert. Bitte erneut versuchen.");
+      throw error;
+    }
+    if (!updated) return fail(res, 404, "Benutzer nicht gefunden.");
+
+    await revokeUserTokens(found.companyId, sourceUserId);
+    // The temporary password is returned exactly once and never stored or
+    // logged in plain text; only its PBKDF2 hash is persisted.
+    res.json({ ok: true, username: updated.username, temporaryPassword, expiresAtUtc });
+  } catch (error) {
+    console.error(error);
+    fail(res, 500, "Passwort konnte nicht zurückgesetzt werden.");
+  }
+});
+
+exports.changeTemporaryPassword = onRequest({ region: "europe-west1" }, async (req, res) => {
+  cors(res);
+  if (req.method === "OPTIONS") return res.status(204).send("");
+  if (req.method !== "POST") return fail(res, 405, "Method not allowed.");
+
+  try {
+    const companyCode = String(req.body?.companyCode || "").trim().toUpperCase();
+    const username = String(req.body?.username || "").trim().toLowerCase();
+    const temporaryPassword = String(req.body?.temporaryPassword || "");
+    const newPassword = String(req.body?.newPassword || "");
+    if (!companyCode || !username || !temporaryPassword || !newPassword)
+      return fail(res, 400, "Firmen-Code, Benutzername, temporäres und neues Passwort erforderlich.");
+    if (await isLoginRateLimited(companyCode, username)) return rateLimitResponse(res);
+
+    const failChange = async () => {
+      await noteLoginFailure(companyCode, username);
+      return fail(res, 401, "Passwortänderung nicht möglich. Bitte Angaben prüfen.");
+    };
+
+    const found = await findCompanyByCode(companyCode);
+    if (!found || found.companyData.isActive === false) return failChange();
+    const currentCompany = await activeCompany(found.companyRef);
+    if (!currentCompany) return failChange();
+
+    const snap = await userCollection(found.companyRef, currentCompany)
+      .where("usernameNormalized", "==", username).limit(1).get();
+    if (snap.empty) return failChange();
+    const data = snap.docs[0].data();
+    if (data.isActive !== true || data.mustChangePassword !== true ||
+        !passwordReset.verifyPassword(temporaryPassword, data.passwordHash, data.passwordSalt))
+      return failChange();
+
+    // Temporary password proven; only now reveal expiry / policy problems.
+    await clearLoginFailures(companyCode, username);
+    if (passwordReset.isTemporaryPasswordExpired(data))
+      return failWithCode(res, 401, passwordReset.TEMPORARY_PASSWORD_EXPIRED_MESSAGE, "temporary_password_expired");
+    const policyError = passwordReset.passwordPolicyError(newPassword);
+    if (policyError) return fail(res, 400, policyError);
+    if (newPassword === temporaryPassword)
+      return fail(res, 400, "Das neue Passwort darf nicht mit dem temporären Passwort übereinstimmen.");
+
+    const nowIso = new Date().toISOString();
+    const credentials = passwordReset.hashPassword(newPassword);
+    let updated;
+    try {
+      updated = await applyCredentialChange({
+        companyRef: found.companyRef,
+        companyData: currentCompany,
+        sourceUserId: Number(data.sourceUserId),
+        mutate: user => ({
+          ...user,
+          ...credentials,
+          mustChangePassword: false,
+          temporaryPasswordExpiresAtUtc: null,
+          passwordChangedAtUtc: nowIso
+        }),
+        audit: { action: "temporary_password_changed", by: data.username || username, atUtc: nowIso }
+      });
+    } catch (error) {
+      if (error.message === "credential_conflict")
+        return fail(res, 409, "Die Benutzerliste wurde gleichzeitig geändert. Bitte erneut versuchen.");
+      throw error;
+    }
+    if (!updated) return failChange();
+
+    await revokeUserTokens(found.companyId, Number(data.sourceUserId));
+    res.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    fail(res, 500, "Passwort konnte nicht geändert werden.");
   }
 });
 
@@ -333,6 +654,14 @@ exports.syncOnlineAccess = onRequest({ region: "europe-west1", timeoutSeconds: 6
       if (hashBytes.length !== 32 || saltBytes.length !== 16)
         return fail(res, 400, "Ungültige Passwortdaten.");
 
+      if (raw?.mustChangePassword !== undefined && typeof raw.mustChangePassword !== "boolean")
+        return fail(res, 400, "Ungültige Benutzerdaten.");
+      const lastLoginAtUtc = passwordReset.normalizeIsoInput(raw?.lastLoginAtUtc);
+      const temporaryPasswordExpiresAtUtc = passwordReset.normalizeIsoInput(raw?.temporaryPasswordExpiresAtUtc);
+      const passwordChangedAtUtc = passwordReset.normalizeIsoInput(raw?.passwordChangedAtUtc);
+      if (!lastLoginAtUtc.valid || !temporaryPasswordExpiresAtUtc.valid || !passwordChangedAtUtc.valid)
+        return fail(res, 400, "Ungültige Benutzerdaten.");
+
       synchronizedUsers.push({
         id: String(sourceUserId),
         sourceUserId,
@@ -344,6 +673,10 @@ exports.syncOnlineAccess = onRequest({ region: "europe-west1", timeoutSeconds: 6
         passwordHash,
         passwordSalt,
         credentialVersion: sha256(passwordHash + ":" + passwordSalt),
+        mustChangePassword: raw?.mustChangePassword === true,
+        temporaryPasswordExpiresAtUtc: temporaryPasswordExpiresAtUtc.value,
+        passwordChangedAtUtc: passwordChangedAtUtc.value,
+        lastLoginAtUtc: lastLoginAtUtc.value,
         synchronizedAt: FieldValue.serverTimestamp()
       });
     }
@@ -364,6 +697,19 @@ exports.syncOnlineAccess = onRequest({ region: "europe-west1", timeoutSeconds: 6
       const boundInstallationId = String(current.licenseInstallationId || "").trim();
       if (boundInstallationId && boundInstallationId !== installationId)
         return fail(res, 409, "Diese Firma ist bereits einer anderen Installation zugeordnet.");
+    }
+
+    // Merge protection: a local sync with stale credentials must not undo a
+    // server-side temporary-password reset (see password-reset.js).
+    if (companySnap.exists) {
+      const existingById = new Map(
+        (await loadCompanyUsers(companyRef, companySnap.data())).map(u => [u.sourceUserId, u]));
+      for (let i = 0; i < synchronizedUsers.length; i++)
+        synchronizedUsers[i] = passwordReset.mergeSyncUser(
+          existingById.get(synchronizedUsers[i].sourceUserId), synchronizedUsers[i]);
+    } else {
+      for (let i = 0; i < synchronizedUsers.length; i++)
+        synchronizedUsers[i] = passwordReset.mergeSyncUser(null, synchronizedUsers[i]);
     }
 
     const version = crypto.randomUUID();
@@ -504,13 +850,28 @@ exports.licenseRecoverySync = onRequest({ region: "europe-west1" }, async (req, 
     const installationId = String(req.body?.installationId || "").trim();
     const secret = String(req.body?.secret || "").trim();
     const recoveryCode = String(req.body?.recoveryCode || "").trim().toUpperCase();
+    // V14 clients send only the local PBKDF2 verifier (hash+salt), never the
+    // plaintext code. Legacy clients still send the code; it is hashed here
+    // and any stored plaintext is deleted below.
+    const recoveryCodeHashInput = String(req.body?.recoveryCodeHash || "").trim();
+    const recoveryCodeSaltInput = String(req.body?.recoveryCodeSalt || "").trim();
     const companyName = String(req.body?.companyName || "").trim();
     const appVersion = String(req.body?.appVersion || "").trim();
 
     if (!validInstallationId(installationId) || !validSecret(secret))
       return fail(res, 400, "Ungültige Installationskennung.");
-    if (!/^[A-F0-9]{5}(?:-[A-F0-9]{5}){5}$/.test(recoveryCode))
+    let supportRecoveryCodeHash;
+    if (recoveryCodeHashInput || recoveryCodeSaltInput) {
+      const hashBytes = Buffer.from(recoveryCodeHashInput, "base64");
+      const saltBytes = Buffer.from(recoveryCodeSaltInput, "base64");
+      if (hashBytes.length !== 32 || saltBytes.length !== 16)
+        return fail(res, 400, "Ungültiger Recovery-Code.");
+      supportRecoveryCodeHash = sha256(recoveryCodeHashInput + ":" + recoveryCodeSaltInput);
+    } else if (/^[A-F0-9]{5}(?:-[A-F0-9]{5}){5}$/.test(recoveryCode)) {
+      supportRecoveryCodeHash = passwordReset.recoveryCodeHash(recoveryCode);
+    } else {
       return fail(res, 400, "Ungültiger Recovery-Code.");
+    }
 
     const ref = db.collection("licenses").doc(installationId);
     const snap = await ref.get();
@@ -524,7 +885,8 @@ exports.licenseRecoverySync = onRequest({ region: "europe-west1" }, async (req, 
       await ref.set({
         secretHash,
         companyName: companyName || current.companyName || "",
-        supportRecoveryCode: recoveryCode,
+        supportRecoveryCodeHash,
+        supportRecoveryCode: FieldValue.delete(),
         supportRecoveryUpdatedAt: FieldValue.serverTimestamp(),
         lastAppVersion: appVersion,
         updatedAt: FieldValue.serverTimestamp()
@@ -537,7 +899,8 @@ exports.licenseRecoverySync = onRequest({ region: "europe-west1" }, async (req, 
         contactEmail: "",
         status: "trial",
         validUntil: null,
-        supportRecoveryCode: recoveryCode,
+        supportRecoveryCodeHash,
+        supportRecoveryCode: FieldValue.delete(),
         supportRecoveryUpdatedAt: FieldValue.serverTimestamp(),
         lastAppVersion: appVersion,
         createdAt: FieldValue.serverTimestamp(),
@@ -618,10 +981,22 @@ exports.adminLicenses = onRequest({ region: "europe-west1" }, async (req, res) =
 
   try {
     const snap = await db.collection("licenses").get();
+    // Security cleanup (best effort): legacy plain-text recovery codes are
+    // replaced by their hash and deleted whenever licenses are listed.
+    await Promise.allSettled(snap.docs
+      .filter(doc => doc.data().supportRecoveryCode)
+      .map(doc => doc.ref.set({
+        supportRecoveryCodeHash: doc.data().supportRecoveryCodeHash ||
+          passwordReset.recoveryCodeHash(doc.data().supportRecoveryCode),
+        supportRecoveryCode: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true })));
     const licenses = snap.docs.map(doc => {
       const data = doc.data();
       return {
         installationId: doc.id,
+        companyId: data.companyId || null,
+        companyCode: data.companyCode || null,
         companyName: data.companyName || "",
         contactEmail: data.contactEmail || "",
         status: data.status || "pending",
@@ -630,7 +1005,7 @@ exports.adminLicenses = onRequest({ region: "europe-west1" }, async (req, res) =
         requestedAtUtc: toIso(data.requestedAt),
         lastCheckedAtUtc: toIso(data.lastCheckedAt),
         lastAppVersion: data.lastAppVersion || "",
-        hasRecoveryCode: Boolean(data.supportRecoveryCode),
+        hasRecoveryCode: Boolean(data.supportRecoveryCodeHash || data.supportRecoveryCode),
         recoveryCodeUpdatedAtUtc: toIso(data.supportRecoveryUpdatedAt)
       };
     });
@@ -641,6 +1016,9 @@ exports.adminLicenses = onRequest({ region: "europe-west1" }, async (req, res) =
   }
 });
 
+// Recovery codes are never shown anymore (V14). The endpoint stays deployed
+// so older admin pages get a clear answer instead of a 404, and any legacy
+// plain-text code on the requested license is deleted on the way.
 exports.adminGetRecoveryCode = onRequest({ region: "europe-west1" }, async (req, res) => {
   cors(res);
   if (req.method === "OPTIONS") return res.status(204).send("");
@@ -650,32 +1028,22 @@ exports.adminGetRecoveryCode = onRequest({ region: "europe-west1" }, async (req,
 
   try {
     const installationId = String(req.body?.installationId || "").trim();
-    if (!validInstallationId(installationId))
-      return fail(res, 400, "Ungültige Installationskennung.");
-
-    const ref = db.collection("licenses").doc(installationId);
-    const snap = await ref.get();
-    if (!snap.exists) return fail(res, 404, "Registrierung nicht gefunden.");
-
-    const data = snap.data();
-    const recoveryCode = String(data.supportRecoveryCode || "").trim();
-    if (!recoveryCode) return fail(res, 404, "Für diese Installation ist noch kein Recovery-Code hinterlegt.");
-
-    await ref.set({
-      recoveryCodeViewedAt: FieldValue.serverTimestamp(),
-      recoveryCodeViewedBy: String(claims.email || OWNER_EMAIL),
-      updatedAt: FieldValue.serverTimestamp()
-    }, { merge: true });
-
-    res.json({
-      ok: true,
-      recoveryCode,
-      updatedAtUtc: toIso(data.supportRecoveryUpdatedAt)
-    });
+    if (validInstallationId(installationId)) {
+      const ref = db.collection("licenses").doc(installationId);
+      const snap = await ref.get();
+      if (snap.exists && snap.data().supportRecoveryCode) {
+        await ref.set({
+          supportRecoveryCodeHash: snap.data().supportRecoveryCodeHash ||
+            passwordReset.recoveryCodeHash(snap.data().supportRecoveryCode),
+          supportRecoveryCode: FieldValue.delete(),
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+      }
+    }
   } catch (error) {
     console.error(error);
-    fail(res, 500, "Recovery-Code konnte nicht geladen werden.");
   }
+  return fail(res, 410, passwordReset.RECOVERY_CODE_GONE_MESSAGE);
 });
 
 exports.adminExtendLicense = onRequest({ region: "europe-west1" }, async (req, res) => {

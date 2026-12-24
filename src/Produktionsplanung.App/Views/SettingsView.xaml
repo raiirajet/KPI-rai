@@ -414,9 +414,9 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <TextBlock Text="Recovery-Code" Style="{StaticResource SectionHeaderTextStyle}" />
-                                    <TextBlock Text="Der Recovery-Code ist der Notfallzugang für ein vergessenes Passwort. Gespeichert werden nur Hash und Salt."
-                                               Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,10" />
-                                    <TextBlock Text="{Binding RecoveryCodeStatus}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                                    <TextBlock Text="Der Recovery-Code ist der Notfallzugang für ein vergessenes Passwort – nur auf diesem PC. Gespeichert werden nur Hash und Salt; der Code wird nicht angezeigt und nicht im Klartext synchronisiert. Ohne Code hilft ein temporäres Passwort über einen Administrator oder die Lizenzverwaltung."
+                                               Style="{StaticResource PageSubtitleTextStyle}" TextWrapping="Wrap" MinHeight="42" Margin="0,4,20,10" />
+                                    <TextBlock Text="{Binding RecoveryCodeStatus}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" MinHeight="42" Margin="0,0,20,0" />
                                     <TextBlock Text="Beim Erneuern wird der bisherige Code sofort ungültig."
                                                Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Margin="0,6,20,0" />
                                 </StackPanel>

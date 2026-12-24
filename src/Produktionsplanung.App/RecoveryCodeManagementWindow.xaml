@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="SolutionCompakt – Recovery-Code erneuern"
         Icon="{StaticResource SolutionCompaktIcon}"
-        Width="520" Height="470" ResizeMode="NoResize"
+        Width="540" Height="560" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Background="{StaticResource SubtleSurfaceBrush}">
     <Grid Margin="28">
         <Grid.RowDefinitions>
@@ -14,14 +14,14 @@
 
         <StackPanel>
             <TextBlock Text="Recovery-Code erneuern" FontSize="25" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
-            <TextBlock Text="Der bisherige Recovery-Code wird sofort ungültig. Zur Sicherheit musst du dein aktuelles Administrator-Passwort erneut bestätigen."
+            <TextBlock Text="Der bisherige Recovery-Code wird sofort ungültig. Der neue Code gilt nur auf diesem PC, wird nicht im Klartext gespeichert oder synchronisiert und kann später nicht angezeigt werden. Ohne Code kann ein Administrator oder die Lizenzverwaltung ein temporäres Passwort erzeugen. Zur Sicherheit musst du dein aktuelles Administrator-Passwort erneut bestätigen."
                        Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,4,0,18" />
         </StackPanel>
 
         <Grid Grid.Row="1">
             <StackPanel x:Name="VerificationPanel">
                 <Border Background="{StaticResource WarningSoftBrush}" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,16">
-                    <TextBlock Text="Bewahre den neuen Code ausserhalb der App auf, z. B. im Passwortmanager oder ausgedruckt in einem sicheren Ordner. Er kann später nicht erneut angezeigt werden."
+                    <TextBlock Text="Bewahre den neuen Code ausserhalb der App auf, z. B. im Passwortmanager oder ausgedruckt in einem sicheren Ordner. Er gilt nur auf diesem PC und kann später nicht erneut angezeigt werden."
                                Foreground="#9A3412" TextWrapping="Wrap" />
                 </Border>
 
@@ -34,7 +34,7 @@
                 <Border Background="{StaticResource SuccessSoftBrush}" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,14">
                     <StackPanel>
                         <TextBlock Text="Neuer Recovery-Code" FontWeight="SemiBold" Foreground="#166534" />
-                        <TextBlock Text="Der alte Code ist jetzt ungültig. Dieser neue Code wird nur in diesem Fenster im Klartext angezeigt."
+                        <TextBlock Text="Der alte Code ist jetzt ungültig. Dieser neue Code wird nur in diesem Fenster im Klartext angezeigt und gilt nur auf diesem PC."
                                    Foreground="#166534" TextWrapping="Wrap" Margin="0,4,0,10" />
                         <TextBox x:Name="RecoveryCodeBox" IsReadOnly="True" FontFamily="Consolas" FontSize="18" FontWeight="SemiBold"
                                  TextAlignment="Center" Height="42" VerticalContentAlignment="Center" />

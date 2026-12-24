@@ -105,6 +105,8 @@ public partial class ProviderAdminWindow : Window
     {
         ProviderAdminService.SignOut();
         LicenseGrid.ItemsSource = null;
+        CompanyUserGrid.ItemsSource = null;
+        CompanyUserStatus.Text = string.Empty;
         ValidUntilPicker.SelectedDate = null;
         OwnerPassword.Clear();
         LoginStatus.Text = string.Empty;
@@ -112,7 +114,16 @@ public partial class ProviderAdminWindow : Window
         OwnerPassword.Focus();
     }
 
-    private void LicenseGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateExpiryPicker();
+    private void LicenseGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateExpiryPicker();
+        CompanyUserGrid.ItemsSource = null;
+        CompanyUserStatus.Text = SelectedLicense is null
+            ? string.Empty
+            : "Benutzer dieser Firma über «Benutzer laden» anzeigen.";
+    }
+
+    private ProviderCompanyUser? SelectedCompanyUser => CompanyUserGrid.SelectedItem as ProviderCompanyUser;
 
     private void UpdateExpiryPicker()
     {
@@ -220,38 +231,86 @@ public partial class ProviderAdminWindow : Window
         }
     }
 
-    private async void Recovery_Click(object sender, RoutedEventArgs e)
+    private async void LoadUsers_Click(object sender, RoutedEventArgs e) => await LoadCompanyUsersAsync();
+
+    private async Task LoadCompanyUsersAsync(string? successMessage = null)
     {
         var item = SelectedLicense;
         if (item is null)
         {
-            AdminStatus.Text = "Bitte zuerst eine Firma auswählen.";
-            return;
-        }
-        if (!item.HasRecoveryCode)
-        {
-            AdminStatus.Text = "Für diese Installation ist noch kein Recovery-Code hinterlegt.";
+            CompanyUserStatus.Text = "Bitte zuerst eine Firma auswählen.";
             return;
         }
 
-        SetAdminBusy(true, "Recovery-Code wird geladen…");
+        SetAdminBusy(true, $"Benutzer von {item.CompanyName} werden geladen…");
         try
         {
-            var code = await ProviderAdminService.GetRecoveryCodeAsync(item.InstallationId);
-            Clipboard.SetText(code);
-            MessageBox.Show(this,
-                $"Recovery-Code für {item.CompanyName}:\n\n{code}\n\nDer Code wurde in die Zwischenablage kopiert.",
-                "Recovery-Code",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            AdminStatus.Text = "Recovery-Code wurde angezeigt und kopiert.";
+            var users = await ProviderAdminService.LoadCompanyUsersAsync(item.InstallationId);
+            CompanyUserGrid.ItemsSource = users;
+            CompanyUserGrid.SelectedItem = users.FirstOrDefault();
+            CompanyUserStatus.Text = successMessage ??
+                (users.Count == 0
+                    ? "Für diese Lizenz sind noch keine Benutzer synchronisiert."
+                    : $"{users.Count} Benutzer geladen.");
+            AdminStatus.Text = string.Empty;
         }
         catch (Exception ex)
         {
-            AdminStatus.Text = ex.Message;
+            CompanyUserStatus.Text = ex.Message;
+            if (!ProviderAdminService.IsSignedIn)
+                ShowLogin();
         }
         finally
         {
+            SetAdminBusy(false);
+        }
+    }
+
+    private async void ResetUserPassword_Click(object sender, RoutedEventArgs e)
+    {
+        var item = SelectedLicense;
+        var user = SelectedCompanyUser;
+        if (item is null)
+        {
+            CompanyUserStatus.Text = "Bitte zuerst eine Firma auswählen.";
+            return;
+        }
+        if (user is null)
+        {
+            CompanyUserStatus.Text = "Bitte zuerst «Benutzer laden» und einen Benutzer auswählen.";
+            return;
+        }
+        if (!user.IsActive)
+        {
+            CompanyUserStatus.Text = "Dieser Benutzer ist deaktiviert. Ein temporäres Passwort ist erst nach der Aktivierung sinnvoll.";
+            return;
+        }
+        if (MessageBox.Show(this,
+                $"Für «{user.Username}» ({item.CompanyName}) ein temporäres Passwort erzeugen?\n\n" +
+                "Das bisherige Passwort wird sofort ungültig. Das temporäre Passwort wird nur einmal angezeigt, " +
+                "ist 7 Tage gültig und muss beim ersten Login geändert werden.",
+                "Temporäres Passwort erzeugen",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        SetAdminBusy(true, $"Temporäres Passwort für {user.Username} wird erzeugt…");
+        try
+        {
+            var result = await ProviderAdminService.ResetUserPasswordAsync(item.InstallationId, user.SourceUserId);
+            var window = new TemporaryPasswordWindow(
+                string.IsNullOrWhiteSpace(result.Username) ? user.Username : result.Username,
+                result.TemporaryPassword,
+                result.ExpiresAtUtc)
+            {
+                Owner = this
+            };
+            window.ShowDialog();
+            await LoadCompanyUsersAsync($"Temporäres Passwort für {user.Username} wurde erzeugt und einmalig angezeigt.");
+        }
+        catch (Exception ex)
+        {
+            CompanyUserStatus.Text = ex.Message;
             SetAdminBusy(false);
         }
     }

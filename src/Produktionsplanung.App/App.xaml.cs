@@ -54,6 +54,14 @@ public partial class App : Application
                 using var db = new AppDbContext(AppDatabaseMode.Local);
                 db.Database.EnsureCreated();
                 DatabaseSchemaUpdater.Apply(db);
+                // Auch die Firmen-Arbeitskopie (Cloud-Cache) auf den aktuellen
+                // Stand bringen, damit neue Spalten (z. B. MustChangePassword)
+                // schon vor dem Login/PIN-Zugang vorhanden sind.
+                if (AppPaths.CloudDatabaseOverride is { } cloudCache && File.Exists(cloudCache))
+                {
+                    using var cloudDb = new AppDbContext(cloudCache);
+                    DatabaseSchemaUpdater.Apply(cloudDb);
+                }
                 if (!FirebaseCompanyClient.Enabled) DemoDataSeeder.Seed(db);
                 CompanyIdentityService.EnsureExistingInstallationIdentity();
             }

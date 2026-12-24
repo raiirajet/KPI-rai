@@ -53,6 +53,42 @@ public partial class UserAdminView : UserControl
         window.ShowDialog();
     }
 
+    private void GenerateTemporaryPassword_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not UserAdminViewModel viewModel || viewModel.SelectedUser is null)
+        {
+            MessageBox.Show(
+                "Bitte zuerst einen aktiven Benutzer in der Liste auswählen.",
+                "SolutionCompakt",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        var username = viewModel.SelectedUser.Username;
+        if (MessageBox.Show(
+                $"Für «{username}» ein temporäres Passwort erzeugen?\n\n" +
+                "Das bisherige Passwort wird sofort ungültig. Das temporäre Passwort wird nur einmal angezeigt, " +
+                "ist 7 Tage gültig und muss beim ersten Login geändert werden.",
+                "Temporäres Passwort erzeugen",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        var result = viewModel.GenerateTemporaryPasswordForSelected();
+        if (!result.Success || result.TemporaryPassword is null)
+        {
+            MessageBox.Show(result.Message, "SolutionCompakt", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var window = new TemporaryPasswordWindow(username, result.TemporaryPassword, result.ExpiresAtUtc)
+        {
+            Owner = Window.GetWindow(this)
+        };
+        window.ShowDialog();
+    }
+
     public UserAdminView()
     {
         InitializeComponent();

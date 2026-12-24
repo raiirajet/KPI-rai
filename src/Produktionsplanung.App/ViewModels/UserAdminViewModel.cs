@@ -34,9 +34,13 @@ public partial class UserAdminViewModel : ObservableObject
         ? "Neuen Benutzer anlegen"
         : $"Benutzer bearbeiten · {SelectedUser.Username}";
 
+    public bool CanGenerateTemporaryPassword =>
+        SessionService.IsAdministrator && SelectedUser is { IsActive: true };
+
     partial void OnSelectedUserChanged(UserAdminRow? value)
     {
         OnPropertyChanged(nameof(EditorTitle));
+        OnPropertyChanged(nameof(CanGenerateTemporaryPassword));
         if (value is null) return;
         Username = value.Username;
         DisplayName = value.DisplayName;
@@ -132,7 +136,8 @@ public partial class UserAdminViewModel : ObservableObject
                 IsActive = IsActive,
                 PasswordHash = hash,
                 PasswordSalt = salt,
-                CreatedAtUtc = DateTime.UtcNow
+                CreatedAtUtc = DateTime.UtcNow,
+                PasswordChangedAtUtc = DateTime.UtcNow
             });
         }
         else
@@ -176,6 +181,9 @@ public partial class UserAdminViewModel : ObservableObject
                 var (hash, salt) = PasswordService.HashPassword(NewPassword);
                 entity.PasswordHash = hash;
                 entity.PasswordSalt = salt;
+                entity.MustChangePassword = false;
+                entity.TemporaryPasswordExpiresAtUtc = null;
+                entity.PasswordChangedAtUtc = DateTime.UtcNow;
             }
         }
 
@@ -201,6 +209,44 @@ public partial class UserAdminViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Erzeugt für den ausgewählten aktiven Benutzer ein temporäres Passwort
+    /// (lokal). Der Klartext wird an die View zurückgegeben und dort genau
+    /// einmal angezeigt. Im Cloud-Modus läuft der Reset über die
+    /// Lizenzverwaltung, weil dort kein lokales Flag gesetzt werden kann.
+    /// </summary>
+    public (bool Success, string Message, string? TemporaryPassword, DateTime? ExpiresAtUtc) GenerateTemporaryPasswordForSelected()
+    {
+        if (!SessionService.IsAdministrator)
+        {
+            StatusMessage = "Nur Administratoren dürfen ein temporäres Passwort erzeugen.";
+            return (false, StatusMessage, null, null);
+        }
+        if (SelectedUser is null)
+        {
+            StatusMessage = "Bitte zuerst einen Benutzer in der Liste auswählen.";
+            return (false, StatusMessage, null, null);
+        }
+        if (!SelectedUser.IsActive)
+        {
+            StatusMessage = "Dieser Benutzer ist deaktiviert. Bitte ihn zuerst wieder aktivieren.";
+            return (false, StatusMessage, null, null);
+        }
+        if (FirebaseCompanyClient.Enabled)
+        {
+            StatusMessage = "Im Firmenkonto (Cloud) läuft der Passwort-Reset über die Lizenzverwaltung: " +
+                            "Dort wird ein temporäres Passwort erzeugt, das der Benutzer beim nächsten Login ändern muss. " +
+                            "Alternativ hier ein neues Passwort manuell setzen und sicher übergeben.";
+            return (false, StatusMessage, null, null);
+        }
+
+        var result = AuthenticationService.AdminResetPassword(SelectedUser.Id);
+        StatusMessage = result.Message;
+        if (result.Success)
+            LoadUsers();
+        return result;
+    }
+
     [RelayCommand]
     private void Refresh()
     {
@@ -224,7 +270,9 @@ public partial class UserAdminViewModel : ObservableObject
                 DisplayName = x.DisplayName,
                 Role = x.Role,
                 IsActive = x.IsActive,
-                LastLoginAtUtc = x.LastLoginAtUtc
+                LastLoginAtUtc = x.LastLoginAtUtc,
+                MustChangePassword = x.MustChangePassword,
+                TemporaryPasswordExpiresAtUtc = x.TemporaryPasswordExpiresAtUtc
             });
         }
         SelectedUser = selectedId.HasValue ? Users.FirstOrDefault(x => x.Id == selectedId) : null;
@@ -263,7 +311,16 @@ public class UserAdminRow
     public string Role { get; set; } = string.Empty;
     public bool IsActive { get; set; }
     public DateTime? LastLoginAtUtc { get; set; }
+    public bool MustChangePassword { get; set; }
+    public DateTime? TemporaryPasswordExpiresAtUtc { get; set; }
     public string LastLoginText => LastLoginAtUtc.HasValue ? LastLoginAtUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "–";
+    public string PasswordStatusText => !MustChangePassword
+        ? "–"
+        : TemporaryPasswordExpiresAtUtc is { } expiresAtUtc
+            ? expiresAtUtc <= DateTime.UtcNow
+                ? $"Temporäres Passwort abgelaufen ({expiresAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}) – neues erzeugen"
+                : $"Passwortänderung nötig bis {expiresAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}"
+            : "Passwortänderung nötig";
 }
 
 public class AuditLogRow

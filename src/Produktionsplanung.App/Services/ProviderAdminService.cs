@@ -28,6 +28,35 @@ public sealed class ProviderLicenseRecord
     public string LastCheckedText => LastCheckedAtUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—";
 }
 
+public sealed class ProviderCompanyUser
+{
+    public int SourceUserId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string Role { get; set; } = string.Empty;
+    public bool IsActive { get; set; }
+    public DateTime? LastLoginAtUtc { get; set; }
+    public bool MustChangePassword { get; set; }
+    public DateTime? TemporaryPasswordExpiresAtUtc { get; set; }
+
+    public string LastLoginText => LastLoginAtUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—";
+    public string PasswordStatusText => !MustChangePassword
+        ? "–"
+        : TemporaryPasswordExpiresAtUtc is { } expiresAtUtc
+            ? expiresAtUtc <= DateTime.UtcNow
+                ? $"Temporäres Passwort abgelaufen ({expiresAtUtc.ToLocalTime():dd.MM.yyyy HH:mm})"
+                : $"Passwortänderung nötig bis {expiresAtUtc.ToLocalTime():dd.MM.yyyy HH:mm}"
+            : "Passwortänderung nötig";
+}
+
+public sealed class ProviderPasswordResetResult
+{
+    public bool Ok { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string TemporaryPassword { get; set; } = string.Empty;
+    public DateTime? ExpiresAtUtc { get; set; }
+}
+
 public static class ProviderAdminService
 {
     public const string OwnerEmail = LicenseService.AdministratorEmail;
@@ -35,7 +64,8 @@ public static class ProviderAdminService
     private const string SignInUrl = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=";
     private const string RefreshUrl = "https://securetoken.googleapis.com/v1/token?key=";
     private const string AdminLicensesEndpoint = "https://europe-west1-solution-compact.cloudfunctions.net/adminLicenses";
-    private const string AdminRecoveryEndpoint = "https://europe-west1-solution-compact.cloudfunctions.net/adminGetRecoveryCode";
+    private const string AdminCompanyUsersEndpoint = "https://europe-west1-solution-compact.cloudfunctions.net/adminCompanyUsers";
+    private const string AdminResetUserPasswordEndpoint = "https://europe-west1-solution-compact.cloudfunctions.net/adminResetUserPassword";
     private const string AdminExtendEndpoint = "https://europe-west1-solution-compact.cloudfunctions.net/adminExtendLicense";
     private const string AdminSetExpiryEndpoint = "https://europe-west1-solution-compact.cloudfunctions.net/adminSetLicenseExpiry";
     private const string AdminStatusEndpoint = "https://europe-west1-solution-compact.cloudfunctions.net/adminSetLicenseStatus";
@@ -111,10 +141,37 @@ public static class ProviderAdminService
     public static async Task SuspendLicenseAsync(string installationId, CancellationToken cancellationToken = default) =>
         await AdminCallAsync<BasicResponse>(AdminStatusEndpoint, new { installationId, status = "suspended" }, cancellationToken);
 
-    public static async Task<string> GetRecoveryCodeAsync(string installationId, CancellationToken cancellationToken = default)
+    /// <summary>Benutzer einer Lizenz/Firma laden (ohne Passwörter/Hashes).</summary>
+    public static async Task<IReadOnlyList<ProviderCompanyUser>> LoadCompanyUsersAsync(
+        string installationId, CancellationToken cancellationToken = default)
     {
-        var result = await AdminCallAsync<RecoveryResponse>(AdminRecoveryEndpoint, new { installationId }, cancellationToken);
-        return result.RecoveryCode ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(installationId))
+            throw new InvalidOperationException("Bitte zuerst eine Firma auswählen.");
+        var result = await AdminCallAsync<CompanyUsersResponse>(
+            AdminCompanyUsersEndpoint, new { installationId }, cancellationToken);
+        return (result.Users ?? new List<ProviderCompanyUser>())
+            .OrderBy(x => x.Username, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Erzeugt serverseitig ein temporäres Passwort für einen Benutzer.
+    /// Der Klartext kommt genau einmal zurück und darf nur einmal angezeigt
+    /// werden (nicht speichern/loggen). Recovery-Codes werden nicht mehr
+    /// angezeigt; sie gelten nur auf dem jeweiligen PC.
+    /// </summary>
+    public static async Task<ProviderPasswordResetResult> ResetUserPasswordAsync(
+        string installationId, int sourceUserId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(installationId))
+            throw new InvalidOperationException("Bitte zuerst eine Firma auswählen.");
+        if (sourceUserId < 1)
+            throw new InvalidOperationException("Bitte zuerst einen Benutzer auswählen.");
+        var result = await AdminCallAsync<ProviderPasswordResetResult>(
+            AdminResetUserPasswordEndpoint, new { installationId, sourceUserId }, cancellationToken);
+        if (!result.Ok || string.IsNullOrWhiteSpace(result.TemporaryPassword))
+            throw new InvalidOperationException("Das temporäre Passwort konnte nicht erzeugt werden.");
+        return result;
     }
 
     private static async Task<T> AdminCallAsync<T>(string endpoint, object body, CancellationToken cancellationToken)
@@ -225,9 +282,11 @@ public static class ProviderAdminService
         public List<ProviderLicenseRecord>? Licenses { get; set; }
     }
 
-    private sealed class RecoveryResponse
+    private sealed class CompanyUsersResponse
     {
-        public string? RecoveryCode { get; set; }
+        public CompanyUsersResponse() { }
+        public bool Ok { get; set; }
+        public List<ProviderCompanyUser>? Users { get; set; }
     }
 
     private sealed class BasicResponse

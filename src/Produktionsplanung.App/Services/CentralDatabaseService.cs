@@ -71,6 +71,16 @@ public static class CentralDatabaseService
                     $"ALTER TABLE \"{schema}\".\"Workstations\" ADD COLUMN IF NOT EXISTS {column};",
                     cancellationToken);
             }
+            // V14: Anmeldedaten wiederherstellen (temporäres Passwort / Änderungszwang).
+            foreach (var statement in new[]
+                     {
+                         $"ALTER TABLE \"{schema}\".\"UserAccounts\" ADD COLUMN IF NOT EXISTS \"MustChangePassword\" boolean NOT NULL DEFAULT FALSE;",
+                         $"ALTER TABLE \"{schema}\".\"UserAccounts\" ADD COLUMN IF NOT EXISTS \"TemporaryPasswordExpiresAtUtc\" timestamp without time zone NULL;",
+                         $"ALTER TABLE \"{schema}\".\"UserAccounts\" ADD COLUMN IF NOT EXISTS \"PasswordChangedAtUtc\" timestamp without time zone NULL;"
+                     })
+            {
+                await central.Database.ExecuteSqlRawAsync(statement, cancellationToken);
+            }
             // V13: Schichtfarbe/Kurzzeichen und Stundensatz.
             foreach (var statement in new[]
                      {

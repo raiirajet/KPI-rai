@@ -17,5 +17,8 @@
   "adminGetRecoveryCodeEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminGetRecoveryCode",
   "adminExtendLicenseEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminExtendLicense",
   "adminSetLicenseExpiryEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminSetLicenseExpiry",
-  "adminSetLicenseStatusEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminSetLicenseStatus"
+  "adminSetLicenseStatusEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminSetLicenseStatus",
+  "adminCompanyUsersEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminCompanyUsers",
+  "adminResetUserPasswordEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminResetUserPassword",
+  "changeTemporaryPasswordEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/changeTemporaryPassword"
 }

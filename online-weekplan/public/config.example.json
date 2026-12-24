@@ -14,5 +14,8 @@
   "adminGetRecoveryCodeEndpoint": "https://europe-west1-PROJECT_ID.cloudfunctions.net/adminGetRecoveryCode",
   "adminExtendLicenseEndpoint": "https://europe-west1-PROJECT_ID.cloudfunctions.net/adminExtendLicense",
   "adminSetLicenseExpiryEndpoint": "https://europe-west1-PROJECT_ID.cloudfunctions.net/adminSetLicenseExpiry",
-  "adminSetLicenseStatusEndpoint": "https://europe-west1-PROJECT_ID.cloudfunctions.net/adminSetLicenseStatus"
+  "adminSetLicenseStatusEndpoint": "https://europe-west1-PROJECT_ID.cloudfunctions.net/adminSetLicenseStatus",
+  "adminCompanyUsersEndpoint": "https://europe-west1-PROJECT_ID.cloudfunctions.net/adminCompanyUsers",
+  "adminResetUserPasswordEndpoint": "https://europe-west1-PROJECT_ID.cloudfunctions.net/adminResetUserPassword",
+  "changeTemporaryPasswordEndpoint": "https://europe-west1-PROJECT_ID.cloudfunctions.net/changeTemporaryPassword"
 }

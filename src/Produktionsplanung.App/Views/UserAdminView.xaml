@@ -5,7 +5,7 @@
     <Grid Margin="{StaticResource PagePadding}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="310" />
+            <RowDefinition Height="360" />
             <RowDefinition Height="16" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
@@ -48,6 +48,7 @@
                         <DataGridTextColumn Header="Rolle" Binding="{Binding Role}" Width="105" />
                         <DataGridCheckBoxColumn Header="Aktiv" Binding="{Binding IsActive}" Width="60" />
                         <DataGridTextColumn Header="Letzter Login" Binding="{Binding LastLoginText}" Width="130" />
+                        <DataGridTextColumn Header="Passwortstatus" Binding="{Binding PasswordStatusText}" Width="210" />
                     </DataGrid.Columns>
                 </DataGrid>
             </Border>
@@ -102,6 +103,13 @@
                             <TextBlock Text="Mindestens 10 Zeichen, 1 Grossbuchstabe, 1 Kleinbuchstabe und 1 Zahl. Bei bestehenden Benutzern beide Felder leer lassen, wenn das Passwort unverändert bleiben soll."
                                        Style="{StaticResource SecondaryTextStyle}"
                                        FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,10" />
+                            <TextBlock Text="Oder unten ein temporäres Passwort erzeugen: Es wird nur einmal angezeigt, ist 7 Tage gültig und muss beim ersten Login geändert werden. Im Cloud-Modus läuft der Reset über die Lizenzverwaltung."
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       MinHeight="42"
                                        Margin="0,0,0,10" />
                         </StackPanel>
                     </ScrollViewer>
@@ -114,7 +122,12 @@
                                     Style="{StaticResource ActionButtonStyle}" />
                             <Button Content="QR-Code erstellen"
                                     Click="CreateQrCode_Click"
-                                    Margin="0,0,8,0"
+                                    Margin="0,0,8,8"
+                                    Style="{StaticResource ActionButtonStyle}" />
+                            <Button Content="Temporäres Passwort erzeugen"
+                                    Click="GenerateTemporaryPassword_Click"
+                                    IsEnabled="{Binding CanGenerateTemporaryPassword}"
+                                    Margin="0,0,8,8"
                                     Style="{StaticResource ActionButtonStyle}" />
                             <Button Content="Speichern"
                                     Style="{StaticResource PrimaryActionButtonStyle}"

@@ -41,7 +41,7 @@ public static class FirebaseCompanySync
         var profile=FirebaseCompanyClient.Profile!;var destination=FirebaseCompanyClient.CachePath(profile);
         if(File.Exists(destination))
         {
-            using var db=new AppDbContext(destination);FirebaseCloudStorage.EnsureTables(db);
+            using var db=new AppDbContext(destination);DatabaseSchemaUpdater.Apply(db);FirebaseCloudStorage.EnsureTables(db);
             if(FirebaseCloudStorage.Metadata(db,"dataSetId")==profile.DataSetId)
             {
                 ApplyUsers(db,profile.Users,profile,password);AppPaths.CloudDatabaseOverride=destination;
@@ -114,7 +114,11 @@ public static class FirebaseCompanySync
         {
             var hash="";var salt="";
             if(u.Id==profile.SourceUserId && password is not null) (hash,salt)=PasswordService.HashPassword(password);
-            FirebaseCloudStorage.Sql(db,"INSERT INTO UserAccounts(Id,Username,DisplayName,Role,IsActive,PasswordHash,PasswordSalt,CreatedAtUtc) VALUES(@id,@name,@display,@role,@active,@hash,@salt,@date) ON CONFLICT(Id) DO UPDATE SET Username=excluded.Username,DisplayName=excluded.DisplayName,Role=excluded.Role,IsActive=excluded.IsActive,PasswordHash=CASE WHEN @hash<>'' THEN @hash WHEN @id=@current THEN UserAccounts.PasswordHash ELSE '' END,PasswordSalt=CASE WHEN @salt<>'' THEN @salt WHEN @id=@current THEN UserAccounts.PasswordSalt ELSE '' END",("@id",u.Id),("@current",profile.SourceUserId),("@name",u.Username),("@display",u.DisplayName),("@role",u.Role),("@active",u.IsActive?1:0),("@hash",hash),("@salt",salt),("@date",DateTime.UtcNow));
+            // Flag/Ablauf vom Server übernehmen; lokale Hashes anderer Benutzer bleiben leer,
+            // nur der eigene Hash wird aus dem eingegebenen Passwort gesetzt bzw. behalten.
+            var mustChange = u.MustChangePassword || (u.Id==profile.SourceUserId && profile.MustChangePassword);
+            var temporaryExpiry = u.TemporaryPasswordExpiresAtUtc ?? (u.Id==profile.SourceUserId ? profile.TemporaryPasswordExpiresAtUtc : null);
+            FirebaseCloudStorage.Sql(db,"INSERT INTO UserAccounts(Id,Username,DisplayName,Role,IsActive,PasswordHash,PasswordSalt,CreatedAtUtc,MustChangePassword,TemporaryPasswordExpiresAtUtc) VALUES(@id,@name,@display,@role,@active,@hash,@salt,@date,@mustChange,@temporaryExpiry) ON CONFLICT(Id) DO UPDATE SET Username=excluded.Username,DisplayName=excluded.DisplayName,Role=excluded.Role,IsActive=excluded.IsActive,MustChangePassword=excluded.MustChangePassword,TemporaryPasswordExpiresAtUtc=excluded.TemporaryPasswordExpiresAtUtc,PasswordHash=CASE WHEN @hash<>'' THEN @hash WHEN @id=@current THEN UserAccounts.PasswordHash ELSE '' END,PasswordSalt=CASE WHEN @salt<>'' THEN @salt WHEN @id=@current THEN UserAccounts.PasswordSalt ELSE '' END",("@id",u.Id),("@current",profile.SourceUserId),("@name",u.Username),("@display",u.DisplayName),("@role",u.Role),("@active",u.IsActive?1:0),("@hash",hash),("@salt",salt),("@date",DateTime.UtcNow),("@mustChange",mustChange?1:0),("@temporaryExpiry",temporaryExpiry));
         }
         if(password is not null)FirebaseCloudStorage.Metadata(db,"credentialVersion",profile.CredentialVersion);
     }

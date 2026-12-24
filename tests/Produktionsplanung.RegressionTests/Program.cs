@@ -16,6 +16,7 @@ internal static partial class Program
     private static int Main()
     {
         OnlineAccessSyncService.BackgroundSyncEnabled = false;
+        LicenseService.RecoverySyncEnabled = false;
         var app = new Produktionsplanung.App.App();
         app.InitializeComponent();
         var tests = new (string Name, Action Run)[]
@@ -86,6 +87,7 @@ internal static partial class Program
             ("Existing installations receive a non-breaking company identity migration", LegacyCompanyIdentityMigration),
             ("Backup restore cannot cross company tenants", BackupTenantIsolation),
             ("Administrator can create a new program user", UserAdminCreatesUser),
+            ("Temporary password reset forces change and expires", TemporaryPasswordResetForcesChangeAndExpires),
             ("Internal user hints persist and require read acknowledgement", UserMessagesPersistAndAcknowledge),
             ("Failed restore preserves active session", FailedRestore),
             ("Successful restore invalidates old session", RestoreSession),
@@ -1910,6 +1912,209 @@ internal static partial class Program
               stored.RecipientDisplayNameSnapshot == "Recipient Test" &&
               stored.AcknowledgedAtUtc.HasValue,
             "Internal hint history was not retained after acknowledgement");
+    }
+
+
+    private static void TemporaryPasswordResetForcesChangeAndExpires()
+    {
+        // Generierung: Format, Policy, eindeutige Zeichen, keine Wiederholungen.
+        var generated = Enumerable.Range(0, 200)
+            .Select(_ => PasswordService.GenerateTemporaryPassword())
+            .ToList();
+        Check(generated.Distinct(StringComparer.Ordinal).Count() == generated.Count,
+            "Generated temporary passwords were not unique");
+        foreach (var temporary in generated)
+        {
+            Check(System.Text.RegularExpressions.Regex.IsMatch(
+                    temporary, @"^Temp-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[2-9]{2}$"),
+                $"Temporary password has wrong format: {temporary}");
+            Check(PasswordService.ValidatePassword(temporary) is null,
+                "Temporary password does not satisfy the password policy");
+            Check(!temporary[5..].Any(c => c is '0' or '1' or 'I' or 'l' or 'O'),
+                "Temporary password contains ambiguous characters");
+        }
+        Check(PasswordService.TemporaryPasswordLifetime == TimeSpan.FromDays(7),
+            "Temporary password lifetime is not 7 days");
+
+        UserAccount administrator;
+        UserAccount target;
+        using (var db = new AppDbContext())
+        {
+            var (adminHash, adminSalt) = PasswordService.HashPassword("AdminTest123");
+            administrator = new UserAccount
+            {
+                Username = "reset-admin",
+                DisplayName = "Reset Admin",
+                Role = UserRoles.Administrator,
+                IsActive = true,
+                PasswordHash = adminHash,
+                PasswordSalt = adminSalt,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            var (userHash, userSalt) = PasswordService.HashPassword("OldPassword123");
+            target = new UserAccount
+            {
+                Username = "Reset-User",
+                DisplayName = "Reset User",
+                Role = UserRoles.Planner,
+                IsActive = true,
+                PasswordHash = userHash,
+                PasswordSalt = userSalt,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            db.UserAccounts.AddRange(administrator, target);
+            db.SaveChanges();
+        }
+
+        // Nur Administratoren dürfen zurücksetzen.
+        SessionService.SignIn(new UserAccount { Id = 999, Username = "planner", Role = UserRoles.Planner });
+        Check(!AuthenticationService.AdminResetPassword(target.Id).Success,
+            "Non-administrator could generate a temporary password");
+        SessionService.SignOut();
+
+        // Admin-Reset setzt Flag + Ablauf, löscht PIN-Zugang, auditiert ohne Passwort.
+        SessionService.SignIn(administrator);
+        Check(QuickAccessService.Configure(target, "1234", "1234").Success,
+            "PIN could not be configured before reset");
+        var reset = AuthenticationService.AdminResetPassword(target.Id);
+        Check(reset.Success && reset.TemporaryPassword is not null && reset.ExpiresAtUtc.HasValue,
+            $"Admin reset failed: {reset.Message}");
+        var temporaryPassword = reset.TemporaryPassword!;
+        Check(reset.ExpiresAtUtc!.Value > DateTime.UtcNow.AddDays(6.9) &&
+              reset.ExpiresAtUtc.Value < DateTime.UtcNow.AddDays(7.1),
+            "Temporary password expiry is not about 7 days ahead");
+        Check(AppSettingsService.Load().RememberedUserId is null,
+            "Admin reset did not clear the remembered PIN access");
+        using (var db = new AppDbContext())
+        {
+            var stored = db.UserAccounts.AsNoTracking().Single(x => x.Id == target.Id);
+            Check(stored.MustChangePassword && stored.TemporaryPasswordExpiresAtUtc.HasValue,
+                "Admin reset did not persist MustChangePassword/expiry");
+            Check(PasswordService.Verify(temporaryPassword, stored.PasswordHash, stored.PasswordSalt),
+                "Temporary password hash was not persisted");
+            Check(!PasswordService.Verify("OldPassword123", stored.PasswordHash, stored.PasswordSalt),
+                "Old password remained valid after admin reset");
+            Check(db.AuditLogs.AsNoTracking().Any(x => x.Action == "Temporäres Passwort erzeugt"),
+                "Admin reset was not audited");
+            Check(!db.AuditLogs.AsNoTracking().Any(x =>
+                    x.Details != null && x.Details.Contains(temporaryPassword)),
+                "Temporary password leaked into the audit log");
+
+            // Online-Sync-Payload trägt Flag/Ablauf/letzten Login.
+            var payload = OnlineAccessSyncService.BuildRequest(
+                new AppSettings
+                {
+                    CompanyId = "0123456789abcdef0123456789abcdef",
+                    CompanyCode = "SC-TEST",
+                    CompanyName = "Test Firma AG",
+                    LicenseInstallationId = "installation_012345678901234567890123456789",
+                    LicenseSecret = "secret_0123456789012345678901234567890123456789"
+                },
+                new[] { stored });
+            Check(payload.Users[0].MustChangePassword &&
+                  payload.Users[0].TemporaryPasswordExpiresAtUtc == stored.TemporaryPasswordExpiresAtUtc,
+                "Online access sync payload misses temporary-password fields");
+        }
+        SessionService.SignOut();
+
+        // Login mit Temp-Passwort (case-insensitiv) ok, aber Änderung erzwungen.
+        var login = AuthenticationService.Login("reset-user", temporaryPassword);
+        Check(login.Success && login.User is { MustChangePassword: true },
+            "Login with temporary password did not report MustChangePassword");
+        Check(!AuthenticationService.ChangeOwnPassword(temporaryPassword, temporaryPassword).Success,
+            "Temporary password could be kept as the new password");
+        var changed = AuthenticationService.ChangeOwnPassword(temporaryPassword, "NewPassword123");
+        Check(changed.Success, $"Forced password change failed: {changed.Message}");
+        Check(SessionService.CurrentUser is { MustChangePassword: false, TemporaryPasswordExpiresAtUtc: null },
+            "Session user still flagged after password change");
+        SessionService.SignOut();
+        Check(!AuthenticationService.Login("Reset-User", temporaryPassword).Success,
+            "Temporary password remained valid after change");
+        Check(AuthenticationService.Login("RESET-USER", "NewPassword123").Success,
+            "Login with new password (different case) failed");
+        SessionService.SignOut();
+        using (var db = new AppDbContext())
+        {
+            var stored = db.UserAccounts.AsNoTracking().Single(x => x.Id == target.Id);
+            Check(!stored.MustChangePassword && stored.PasswordChangedAtUtc.HasValue && stored.LastLoginAtUtc.HasValue,
+                "Password change did not clear flag / set PasswordChangedAtUtc");
+        }
+
+        // Abgelaufenes temporäres Passwort wird verweigert.
+        SessionService.SignIn(administrator);
+        var expiredReset = AuthenticationService.AdminResetPassword(target.Id);
+        Check(expiredReset.Success && expiredReset.TemporaryPassword is not null, "Second admin reset failed");
+        SessionService.SignOut();
+        using (var db = new AppDbContext())
+        {
+            var stored = db.UserAccounts.Single(x => x.Id == target.Id);
+            stored.TemporaryPasswordExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1);
+            db.SaveChanges();
+        }
+        var expiredLogin = AuthenticationService.Login("Reset-User", expiredReset.TemporaryPassword!);
+        Check(!expiredLogin.Success && expiredLogin.Message.Contains("abgelaufen") && !SessionService.IsAuthenticated,
+            "Expired temporary password was accepted");
+
+        // Recovery-Code-Reset ist case-insensitiv und löscht das Flag;
+        // der Code wird nicht als Klartext zwischengespeichert.
+        SessionService.SignIn(administrator);
+        var recoveryCode = RecoveryCodeService.CreateOrReplaceRecoveryCode();
+        SessionService.SignOut();
+        Check(string.IsNullOrEmpty(AppSettingsService.Load().RecoveryCodePendingSupportSync),
+            "Recovery code plaintext was stored for support sync");
+        var recovered = RecoveryCodeService.ResetPassword("reset-USER", recoveryCode, "Recovered123");
+        Check(recovered.Success, $"Recovery reset (case-insensitive) failed: {recovered.Message}");
+        using (var db = new AppDbContext())
+        {
+            var stored = db.UserAccounts.AsNoTracking().Single(x => x.Id == target.Id);
+            Check(!stored.MustChangePassword && stored.TemporaryPasswordExpiresAtUtc is null &&
+                  stored.PasswordChangedAtUtc.HasValue,
+                "Recovery reset did not clear MustChangePassword");
+        }
+        Check(AuthenticationService.Login("Reset-User", "Recovered123").Success,
+            "Login after recovery reset failed");
+        SessionService.SignOut();
+
+        // Server-Abgleich (changeTemporaryPassword) übernimmt das neue Passwort lokal.
+        var applied = AuthenticationService.ApplyServerPasswordChange("RESET-user", "ServerSet123");
+        Check(applied.Success, $"ApplyServerPasswordChange failed: {applied.Message}");
+        Check(!AuthenticationService.Login("Reset-User", "Recovered123").Success,
+            "Previous password remained valid after server password change");
+        Check(AuthenticationService.Login("Reset-User", "ServerSet123").Success,
+            "Login with server-set password failed");
+        SessionService.SignOut();
+
+        // PIN-Login wird bei MustChangePassword verweigert.
+        using (var db = new AppDbContext())
+        {
+            var stored = db.UserAccounts.AsNoTracking().Single(x => x.Id == target.Id);
+            Check(QuickAccessService.Configure(stored, "1234", "1234").Success,
+                "PIN could not be configured for PIN-refusal check");
+            var entity = db.UserAccounts.Single(x => x.Id == target.Id);
+            entity.MustChangePassword = true;
+            entity.TemporaryPasswordExpiresAtUtc = DateTime.UtcNow.AddDays(1);
+            db.SaveChanges();
+        }
+        var pinLogin = QuickAccessService.LoginWithPin("1234");
+        Check(!pinLogin.Success && pinLogin.Message.Contains("Passwort") && !SessionService.IsAuthenticated,
+            "PIN login was not refused while a password change is required");
+
+        // Dialoge: Zwangsmodus, zwei Recovery-Wege, einmalige Temp-Anzeige.
+        var forced = Produktionsplanung.App.ChangePasswordWindow.RequiredLocal(DateTime.UtcNow.AddDays(1), temporaryPassword);
+        Check(((TextBlock)forced.FindName("TitleBlock")).Text.Contains("erforderlich"),
+            "Forced change dialog title is missing");
+        Check(((Button)forced.FindName("CancelButton")).Content?.ToString() == "Abmelden",
+            "Forced change dialog cancel does not sign out");
+        AppSettingsService.Update(settings => settings.CompanyCode = "TEST-CODE");
+        var recovery = new Produktionsplanung.App.PasswordRecoveryWindow("Reset-User");
+        Check(recovery.FindName("TemporaryPasswordBox") is PasswordBox &&
+              recovery.FindName("RecoveryCodeBox") is TextBox,
+            "Recovery dialog does not offer both paths");
+        Check(((TextBox)recovery.FindName("CompanyCodeBox")).Text == "TEST-CODE",
+            "Recovery dialog company code was not prefilled from settings");
+        var shown = new TemporaryPasswordWindow("Reset-User", temporaryPassword, DateTime.UtcNow.AddDays(7));
+        Check(((TextBox)shown.FindName("TemporaryPasswordBox")).Text == temporaryPassword,
+            "Temporary password dialog does not show the password once");
     }
 
     private static void FailedRestore()

@@ -1,7 +1,7 @@
 <Window x:Class="Produktionsplanung.App.Views.ProviderAdminWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Lizenzverwaltung" Width="1080" Height="720" MinWidth="820" MinHeight="580"
+        Title="Lizenzverwaltung" Width="1080" Height="860" MinWidth="820" MinHeight="680"
         WindowStartupLocation="CenterOwner">
     <Grid Margin="22">
         <Grid.RowDefinitions>
@@ -35,6 +35,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <DockPanel Margin="0,0,0,10">
@@ -60,6 +61,25 @@
             </DataGrid>
 
             <StackPanel Grid.Row="2" Margin="0,14,0,0">
+                <TextBlock Text="Benutzer der ausgewählten Firma / Lizenz" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,4" />
+                <TextBlock Text="Recovery-Codes werden nicht angezeigt; sie gelten nur auf dem jeweiligen PC. Für einen Reset hier ein temporäres Passwort erzeugen (nur einmal sichtbar, 7 Tage gültig, Änderung beim ersten Login erforderlich)."
+                           TextWrapping="Wrap" MinHeight="42" Margin="0,0,0,8" />
+                <DataGrid x:Name="CompanyUserGrid" Height="170" AutoGenerateColumns="False" IsReadOnly="True"
+                          SelectionMode="Single" SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Benutzer" Binding="{Binding Username}" Width="*" />
+                        <DataGridTextColumn Header="Name" Binding="{Binding DisplayName}" Width="1.2*" />
+                        <DataGridTextColumn Header="Rolle" Binding="{Binding Role}" Width="110" />
+                        <DataGridCheckBoxColumn Header="Aktiv" Binding="{Binding IsActive}" Width="60" />
+                        <DataGridTextColumn Header="Letzter Login" Binding="{Binding LastLoginText}" Width="140" />
+                        <DataGridTextColumn Header="Passwortstatus" Binding="{Binding PasswordStatusText}" Width="230" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="CompanyUserStatus" Margin="0,6,0,0" TextWrapping="Wrap" MinHeight="24"
+                           AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+
+            <StackPanel Grid.Row="3" Margin="0,14,0,0">
                 <WrapPanel VerticalAlignment="Center" Margin="0,0,0,6">
                     <TextBlock Text="Gültig bis:" VerticalAlignment="Center" Margin="0,0,6,8" FontWeight="SemiBold" />
                     <DatePicker x:Name="ValidUntilPicker" Width="145" Margin="0,0,6,8" />
@@ -73,9 +93,10 @@
                     <TextBox x:Name="CustomDays" Width="80" Margin="0,0,6,8" VerticalContentAlignment="Center" ToolTip="1 bis 3650 Tage" />
                     <Button Content="+ Tage" Click="CustomExtend_Click" Margin="0,0,12,8" Style="{StaticResource ActionButtonStyle}" />
                     <Button Content="Sperren" Click="Suspend_Click" Margin="0,0,8,8" Style="{StaticResource ActionButtonStyle}" />
-                    <Button Content="Recovery-Code" Click="Recovery_Click" Margin="0,0,8,8" Style="{StaticResource ActionButtonStyle}" />
+                    <Button Content="Benutzer laden" Click="LoadUsers_Click" Margin="0,0,8,8" Style="{StaticResource ActionButtonStyle}" />
+                    <Button Content="Temporäres Passwort erzeugen" Click="ResetUserPassword_Click" Margin="0,0,8,8" Style="{StaticResource ActionButtonStyle}" />
                 </WrapPanel>
-                <TextBlock x:Name="AdminStatus" Margin="0,5,0,0" TextWrapping="Wrap" />
+                <TextBlock x:Name="AdminStatus" Margin="0,5,0,0" TextWrapping="Wrap" MinHeight="24" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
         </Grid>
 

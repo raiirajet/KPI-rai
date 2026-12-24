@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const { userCollection } = require('./snapshot-store');
 const { CloudError, schema, id, validateRecord, uniqueKeys, messageInput, workstationCycleIds } = require('./cloud-validation');
+const passwordReset = require('./password-reset');
 const hash = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const uuid = () => crypto.randomUUID().replaceAll('-', '');
 const iso = x => x?.toDate?.().toISOString() || x || null;
@@ -18,6 +19,7 @@ class CompanyCloudStore {
     if (license?.status !== 'active' || !until || until <= new Date()) throw new CloudError(403, 'Firmenlizenz ist gesperrt oder abgelaufen.');
     const user = (await read(userCollection(ref, company).doc(String(claims.sourceUserId)))).data();
     if (!user || user.isActive !== true || user.role !== claims.role || (user.credentialVersion || 'legacy') !== (claims.credentialVersion || 'legacy')) throw new CloudError(401, 'Benutzerzugang wurde geändert. Bitte erneut anmelden.');
+    if (passwordReset.isTemporaryPasswordExpired(user)) throw new CloudError(401, passwordReset.TEMPORARY_PASSWORD_EXPIRED_MESSAGE);
     if (device) {
       const d = (await read(ref.collection('devices').doc(device.installationId))).data();
       if (!d || d.isActive === false || d.secretHash !== hash(device.secret)) throw new CloudError(403, 'Gerät ist nicht mit dieser Firma verbunden.');
@@ -32,7 +34,7 @@ class CompanyCloudStore {
   }
   async profiles(access) {
     return (await userCollection(access.ref, access.company).get()).docs.map(s => {
-      const u = s.data(); return { id: u.sourceUserId, username: u.username, displayName: u.displayName || u.username, role: u.role, isActive: u.isActive === true };
+      const u = s.data(); return { id: u.sourceUserId, username: u.username, displayName: u.displayName || u.username, role: u.role, isActive: u.isActive === true, mustChangePassword: u.mustChangePassword === true, temporaryPasswordExpiresAtUtc: passwordReset.toIsoOrNull(u.temporaryPasswordExpiresAtUtc), lastLoginAtUtc: passwordReset.toIsoOrNull(u.lastLoginAtUtc) };
     });
   }
   async join(claims, input) {
@@ -44,7 +46,7 @@ class CompanyCloudStore {
       tx.set(ref, { secretHash: hash(input.secret), isActive: true, lastUserId: claims.sourceUserId, lastSeenAtUtc: new Date().toISOString() }, { merge: true });
       return a;
     });
-    return { companyId: claims.companyId, companyCode: access.company.companyCode, companyName: access.company.companyName, siteName: access.company.siteName || "", userSetVersion: access.company.activeUserVersion || "legacy", sourceUserId: claims.sourceUserId, username: access.user.username, displayName: access.user.displayName || access.user.username, role: access.user.role, licenseValidUntilUtc: access.licenseUntil, credentialVersion: access.user.credentialVersion || "legacy", dataSetId: access.company.activeDataSet || null, users: await this.profiles(access) };
+    return { companyId: claims.companyId, companyCode: access.company.companyCode, companyName: access.company.companyName, siteName: access.company.siteName || "", userSetVersion: access.company.activeUserVersion || "legacy", sourceUserId: claims.sourceUserId, username: access.user.username, displayName: access.user.displayName || access.user.username, role: access.user.role, licenseValidUntilUtc: access.licenseUntil, credentialVersion: access.user.credentialVersion || "legacy", mustChangePassword: access.user.mustChangePassword === true, temporaryPasswordExpiresAtUtc: passwordReset.toIsoOrNull(access.user.temporaryPasswordExpiresAtUtc), lastLoginAtUtc: passwordReset.toIsoOrNull(access.user.lastLoginAtUtc), dataSetId: access.company.activeDataSet || null, users: await this.profiles(access) };
   }
   async beginImport(claims, device, input) {
     const access = await this.authorize(claims, device); this.admin(access);
@@ -281,7 +283,7 @@ class CompanyCloudStore {
     const user={ ...old,sourceUserId:old?.sourceUserId||Math.max(0,...users.map(u=>u.sourceUserId))+1,username,usernameNormalized:username.toLowerCase(),displayName,role:input.role,isActive:input.isActive };
     if(input.password) {
       const p=input.password;if(typeof p!=='string'||p.length<10||p.length>256||!/\p{Lu}/u.test(p)||!/\p{Ll}/u.test(p)||!/\p{Nd}/u.test(p))throw new CloudError(400,'Passwort benötigt mindestens 10 Zeichen, Groß- und Kleinbuchstaben sowie eine Zahl.');
-      const salt=crypto.randomBytes(16);user.passwordSalt=salt.toString('base64');user.passwordHash=crypto.pbkdf2Sync(p,salt,150000,32,'sha256').toString('base64');user.credentialVersion=hash(user.passwordHash+':'+user.passwordSalt);
+      const salt=crypto.randomBytes(16);user.passwordSalt=salt.toString('base64');user.passwordHash=crypto.pbkdf2Sync(p,salt,150000,32,'sha256').toString('base64');user.credentialVersion=hash(user.passwordHash+':'+user.passwordSalt);user.mustChangePassword=false;user.temporaryPasswordExpiresAtUtc=null;user.passwordChangedAtUtc=new Date().toISOString();
     } else if(!old)throw new CloudError(400,'Ein neuer Benutzer benötigt ein Passwort.');
     const updated=[...users.filter(u=>u.sourceUserId!==user.sourceUserId),user];
     if(!updated.some(u=>u.isActive&&u.role==='Administrator'))throw new CloudError(400,'Mindestens ein aktiver Administrator muss erhalten bleiben.');
@@ -294,7 +296,7 @@ class CompanyCloudStore {
       if(current.company.activeUserVersion)tx.set(a.ref.collection('authUserSets').doc(current.company.activeUserVersion),{status:'superseded',supersededAt:new Date()},{merge:true});
       tx.set(a.ref,{ activeUserVersion:version },{merge:true});tx.set(ref,{ status:'active',completedAt:new Date(),completedAtUtc:new Date().toISOString() },{merge:true});
     });
-    return { userSetVersion:version,users:updated.map(u=>({id:u.sourceUserId,username:u.username,displayName:u.displayName,role:u.role,isActive:u.isActive})) };
+    return { userSetVersion:version,users:updated.map(u=>({id:u.sourceUserId,username:u.username,displayName:u.displayName,role:u.role,isActive:u.isActive,mustChangePassword:u.mustChangePassword===true,temporaryPasswordExpiresAtUtc:passwordReset.toIsoOrNull(u.temporaryPasswordExpiresAtUtc),lastLoginAtUtc:passwordReset.toIsoOrNull(u.lastLoginAtUtc)})) };
   }
   async companyUpdate(claims,device,input) {
     return this.db.runTransaction(async tx=>{const a=await this.authorize(claims,device,tx);this.admin(a);const name=String(input.companyName||'').trim(),site=String(input.siteName||'').trim();if(name.length<2||name.length>160||site.length>160)throw new CloudError(400,'Ungültige Firmendaten.');tx.set(a.ref,{companyName:name,siteName:site},{merge:true});return {ok:true};});

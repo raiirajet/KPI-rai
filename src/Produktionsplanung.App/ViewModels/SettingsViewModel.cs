@@ -503,22 +503,18 @@ public partial class SettingsViewModel : ObservableObject
 
     private void RefreshRecoveryCodeStatus(AppSettings settings)
     {
+        const string hint = " Der Code gilt nur auf diesem PC, wird nicht angezeigt und nicht im Klartext synchronisiert. " +
+                            "Für einen Reset ohne Code: temporäres Passwort über einen Administrator oder die Lizenzverwaltung.";
         if (string.IsNullOrWhiteSpace(settings.RecoveryCodeHash) || string.IsNullOrWhiteSpace(settings.RecoveryCodeSalt))
         {
-            RecoveryCodeStatus = "Noch kein Recovery-Code eingerichtet.";
+            RecoveryCodeStatus = "Noch kein Recovery-Code eingerichtet." + hint;
             return;
         }
 
         var baseStatus = settings.RecoveryCodeCreatedAtUtc.HasValue
             ? $"Eingerichtet · zuletzt erneuert {settings.RecoveryCodeCreatedAtUtc.Value.ToLocalTime():g}."
             : "Recovery-Code ist eingerichtet.";
-
-        if (!string.IsNullOrWhiteSpace(settings.RecoveryCodePendingSupportSync))
-            RecoveryCodeStatus = baseStatus + " · Support-Sicherung wartet auf Internetverbindung.";
-        else if (settings.RecoveryCodeLastSupportSyncAtUtc.HasValue)
-            RecoveryCodeStatus = baseStatus + $" · Für den Support gesichert {settings.RecoveryCodeLastSupportSyncAtUtc.Value.ToLocalTime():g}.";
-        else
-            RecoveryCodeStatus = baseStatus;
+        RecoveryCodeStatus = baseStatus + hint;
     }
 
     private void OpenDirectory(string dir)

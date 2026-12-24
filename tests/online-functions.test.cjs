@@ -15,6 +15,15 @@ function harness() {
     [week, { activeVersion: 'previous', assignmentCount: 1 }]
   ]);
   const state = { commits: 0, failBatch: 0, revokeOnBatch: false, writes: 0, checkedRevocation: false };
+  const DELETE_FIELD = { __deleteField: true };
+  function mergeData(path, value) {
+    const merged = { ...data.get(path) };
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry === DELETE_FIELD) delete merged[key];
+      else merged[key] = entry;
+    }
+    return merged;
+  }
   function snapshot(path) {
     return { id: path.split('/').at(-1), ref: reference(path), exists: data.has(path), data: () => data.get(path) };
   }
@@ -26,7 +35,7 @@ function harness() {
         const docs = [...data.keys()].filter(key => key.startsWith(path + '/') && !key.slice(path.length + 1).includes('/')).map(snapshot);
         return { docs, size: docs.length, empty: docs.length === 0 };
       },
-      set: async (value, options) => { state.writes++; data.set(path, options?.merge ? { ...data.get(path), ...value } : value); return { writeTime: { toDate: () => new Date("2030-01-14T09:15:30.000Z") } }; },
+      set: async (value, options) => { state.writes++; data.set(path, options?.merge ? mergeData(path, value) : value); return { writeTime: { toDate: () => new Date("2030-01-14T09:15:30.000Z") } }; },
       delete: async () => data.delete(path),
       listCollections: async () => [...new Set([...data.keys()].filter(key => key.startsWith(path + '/') && key.slice(path.length + 1).includes('/')).map(key => path + '/' + key.slice(path.length + 1).split('/')[0]))].map(reference),
       listDocuments: async () => [...new Set([...data.keys()].filter(key => key.startsWith(path + '/')).map(key => path + '/' + key.slice(path.length + 1).split('/')[0]))].map(reference) };
@@ -47,7 +56,7 @@ function harness() {
       const operation = transactionQueue.then(async () => {
         const writes = [];
         const result = await fn({ get: async ref => snapshot(ref.path), set(ref, value, options) {
-          writes.push(() => data.set(ref.path, options?.merge ? { ...data.get(ref.path), ...value } : value));
+          writes.push(() => data.set(ref.path, options?.merge ? mergeData(ref.path, value) : value));
         } });
         if (state.failTransaction) throw new Error('Injected transaction failure');
         writes.forEach(write => write());
@@ -73,9 +82,10 @@ function harness() {
     if (name === 'firebase-functions/v2/https') return { onRequest: (_, fn) => fn };
     if (name === 'firebase-admin/app') return { initializeApp() {} };
     if (name === 'firebase-admin/auth') return { getAuth: () => ({ verifyIdToken: async (_, revoked) => { state.checkedRevocation = revoked; return claims; }, createCustomToken: async (_, tokenClaims) => { state.loginClaims = tokenClaims; return 'token'; } }) };
-    if (name === 'firebase-admin/firestore') return { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ toDate: () => new Date('2030-01-14T09:15:30.000Z') }) }, Timestamp: { now: () => ({ toDate: () => new Date('2030-01-14T09:15:30.000Z') }), fromDate: date => date } };
+    if (name === 'firebase-admin/firestore') return { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ toDate: () => new Date('2030-01-14T09:15:30.000Z') }), delete: () => DELETE_FIELD }, Timestamp: { now: () => ({ toDate: () => new Date('2030-01-14T09:15:30.000Z') }), fromDate: date => date } };
     if (name === 'crypto') return crypto;
     if (name === './snapshot-store') return require('../online-weekplan/functions/snapshot-store');
+    if (name === './password-reset') return require('../online-weekplan/functions/password-reset');
     throw new Error(name);
   } });
   vm.runInContext(fs.readFileSync('online-weekplan/functions/index.js', 'utf8'), context);

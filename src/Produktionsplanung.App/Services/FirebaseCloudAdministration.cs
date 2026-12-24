@@ -12,6 +12,8 @@ public static class FirebaseCloudAdministration
         {
             var newProfile=await FirebaseCompanyClient.AuthenticateAsync(profile.CompanyCode,username,password);
             newProfile.UserSetVersion=result.UserSetVersion;FirebaseCompanySync.ApplyUsers(db,result.Users,newProfile,password);FirebaseCompanyClient.PersistSession();FirebaseCompanySync.Start();
+            if (SessionService.CurrentUser is { } sessionUser && sessionUser.Id==id && !newProfile.MustChangePassword)
+            { sessionUser.MustChangePassword=false;sessionUser.TemporaryPasswordExpiresAtUtc=null;sessionUser.PasswordChangedAtUtc=DateTime.UtcNow; }
         }
         else if(id==profile.SourceUserId && (role!=profile.Role||!active))
         { profile.LastVerifiedAtUtc=DateTime.MinValue;FirebaseCompanyClient.PersistSession();

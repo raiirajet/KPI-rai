@@ -192,6 +192,15 @@ public partial class LoginWindow : Window
             if (FirebaseCompanyClient.Enabled && AppPaths.CloudDatabaseOverride is null) { ApplyLoginMode(false); SetStatus("Die Firmenarbeitskopie muss neu geladen werden. Bitte mit dem Passwort anmelden."); return; }
             if (FirebaseCompanyClient.Enabled && !await FirebaseCompanyClient.ValidateCachedAsync())
             { ApplyLoginMode(preferQuickAccess: false); SetStatus("Bitte erneut mit dem Firmenkonto anmelden."); return; }
+            if (FirebaseCompanyClient.Profile?.MustChangePassword == true ||
+                QuickAccessService.GetRememberedUser()?.MustChangePassword == true)
+            {
+                QuickPinBox.Clear();
+                ApplyLoginMode(preferQuickAccess: false);
+                SetStatus("Für dieses Konto muss zuerst ein neues Passwort gesetzt werden. Bitte mit dem (temporären) Passwort anmelden, nicht mit dem PIN.");
+                PasswordBox.Focus();
+                return;
+            }
             var quick = QuickAccessService.LoginWithPin(QuickPinBox.Password);
             QuickPinBox.Clear();
             if (!quick.Success)
@@ -286,6 +295,9 @@ public partial class LoginWindow : Window
             return;
         }
 
+        if (!EnsurePasswordChangedLocally(login.User, password))
+            return;
+
         if (RememberMeCheckBox.IsChecked == true)
         {
             var configured = QuickAccessService.Configure(login.User, AccessPinBox.Password, ConfirmAccessPinBox.Password);
@@ -316,7 +328,9 @@ public partial class LoginWindow : Window
     {
         if (CloudCompanyPanel is null) return;
         CloudCompanyPanel.Visibility = CloudLoginCheckBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        ForgotPasswordButton.Visibility = CloudLoginCheckBox.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+        // «Passwort vergessen» bleibt auch im Cloud-Modus sichtbar (temporäres
+        // Passwort vom Administrator / aus der Lizenzverwaltung).
+        ForgotPasswordButton.Visibility = _registrationMode ? Visibility.Collapsed : Visibility.Visible;
         if (CloudLoginCheckBox.IsChecked == true) ModeDescription.Text = "Firmen-Code, Benutzername und Passwort verbinden diesen PC mit deiner bestehenden Firma.";
     }
     private async Task LoginCompanyAsync(string username, string password)
@@ -337,6 +351,32 @@ public partial class LoginWindow : Window
             var current = AppSettingsService.Load();
             if (CompanyIdentityService.IsRegistered() && !string.Equals(current.CompanyId, profile.CompanyId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Diese Installation gehört bereits zu einer anderen Firma. Ihre Daten werden nicht vermischt.");
+            if (profile.MustChangePassword)
+            {
+                if (profile.TemporaryPasswordExpiresAtUtc is { } temporaryExpiry && temporaryExpiry <= DateTime.UtcNow)
+                    throw new InvalidOperationException(
+                        $"Das temporäre Passwort ist abgelaufen (gültig bis {temporaryExpiry.ToLocalTime():dd.MM.yyyy HH:mm}). " +
+                        "Bitte einen Administrator oder die Lizenzverwaltung um ein neues temporäres Passwort bitten.");
+                var dialog = ChangePasswordWindow.RequiredCloud(profile.TemporaryPasswordExpiresAtUtc, password);
+                dialog.Owner = this;
+                if (dialog.ShowDialog() != true)
+                {
+                    FirebaseCompanyClient.Profile = previousProfile;
+                    PasswordBox.Clear();
+                    SetStatus("Passwortänderung abgebrochen. Ohne neues Passwort ist keine Anmeldung möglich.");
+                    return;
+                }
+                var newPassword = dialog.EnteredNewPassword;
+                SetStatus("Neues Passwort wird gesetzt…", true);
+                await FirebaseCompanyClient.ChangeTemporaryPasswordAsync(
+                    CloudCompanyCodeBox.Text.Trim(), username, password, newPassword);
+                try { AuthenticationService.ApplyServerPasswordChange(username, newPassword); }
+                catch { /* Lokaler Abgleich ist optional; Connect übernimmt das neue Passwort. */ }
+                profile = await FirebaseCompanyClient.AuthenticateAsync(CloudCompanyCodeBox.Text.Trim(), username, newPassword);
+                if (profile.MustChangePassword)
+                    throw new InvalidOperationException("Das Passwort muss weiterhin geändert werden. Bitte erneut anmelden oder einen Administrator kontaktieren.");
+                password = newPassword;
+            }
             if (profile.DataSetId is null)
             {
                 if (!_hasUsers || profile.Role != UserRoles.Administrator)
@@ -363,7 +403,12 @@ public partial class LoginWindow : Window
             if (FirebaseCompanyClient.OfflineAccessAllowed && previousProfile?.Username.Equals(username, StringComparison.OrdinalIgnoreCase) == true && previousProfile.CompanyCode.Equals(CloudCompanyCodeBox.Text.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 var offline = AuthenticationService.Login(username, password);
-                if (offline.Success) { DialogResult = true; Close(); return; }
+                if (offline.Success && offline.User is not null)
+                {
+                    if (EnsurePasswordChangedLocally(offline.User, password))
+                    { DialogResult = true; Close(); }
+                    return;
+                }
             }
             SetStatus("Keine Verbindung zu Firebase. Die erste Firmenanmeldung benötigt Internet; später ist Offline-Arbeit bis zu 24 Stunden nach der letzten Prüfung möglich.");
         }
@@ -395,14 +440,32 @@ public partial class LoginWindow : Window
 
     private void ForgotPassword_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new PasswordRecoveryWindow(UsernameBox.Text) { Owner = this };
+        var dialog = new PasswordRecoveryWindow(UsernameBox.Text, CloudCompanyCodeBox.Text) { Owner = this };
         if (dialog.ShowDialog() == true)
         {
-            SetStatus("Passwort zurückgesetzt. Ein gespeicherter PIN-Zugang wurde aus Sicherheitsgründen ebenfalls aufgehoben.", success: true);
+            SetStatus("Passwort zurückgesetzt. Bitte mit dem neuen Passwort anmelden. Ein gespeicherter PIN-Zugang wurde aus Sicherheitsgründen ebenfalls aufgehoben.", success: true);
             PasswordBox.Clear();
             RememberMeCheckBox.IsChecked = false;
             PasswordBox.Focus();
         }
+    }
+
+    /// <summary>
+    /// Zwangsdialog nach lokalem Login mit temporärem Passwort.
+    /// Abbrechen («Abmelden») meldet wieder ab und verweigert den Zugang.
+    /// </summary>
+    private bool EnsurePasswordChangedLocally(UserAccount user, string currentPassword)
+    {
+        if (!user.MustChangePassword)
+            return true;
+        var dialog = ChangePasswordWindow.RequiredLocal(user.TemporaryPasswordExpiresAtUtc, currentPassword);
+        dialog.Owner = this;
+        if (dialog.ShowDialog() == true)
+            return true;
+        SessionService.SignOut();
+        PasswordBox.Clear();
+        SetStatus("Passwortänderung abgebrochen. Ohne neues Passwort ist keine Anmeldung möglich.");
+        return false;
     }
 
     private static void ShowRecoveryCode(string code)
@@ -410,8 +473,10 @@ public partial class LoginWindow : Window
         MessageBox.Show(
             "WICHTIG: Bewahre diesen Recovery-Code sicher ausserhalb der App auf.\n\n" +
             $"{code}\n\n" +
-            "Mit diesem Code kann am Anmeldefenster ein vergessenes Passwort zurückgesetzt werden. " +
-            "Der Code wird aus Sicherheitsgründen nicht im Klartext gespeichert und kann später nicht angezeigt werden.",
+            "Mit diesem Code kann am Anmeldefenster ein vergessenes Passwort zurückgesetzt werden – " +
+            "aber nur auf diesem PC (dieser Installation). Der Code wird aus Sicherheitsgründen nicht im Klartext " +
+            "gespeichert, nicht synchronisiert und kann später nicht angezeigt werden. " +
+            "Ohne Code kann ein Administrator oder die Lizenzverwaltung ein temporäres Passwort erzeugen.",
             "SolutionCompakt Recovery-Code",
             MessageBoxButton.OK,
             MessageBoxImage.Information);

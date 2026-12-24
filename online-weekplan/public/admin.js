@@ -251,67 +251,20 @@ function renderRow(item) {
 
   const support = document.createElement("td");
   support.className = "support-note";
-  if (item.hasRecoveryCode) {
-    const info = document.createElement("div");
-    info.className = "muted";
-    info.textContent = item.recoveryCodeUpdatedAtUtc
-      ? "Hinterlegt: " + formatDateTime(item.recoveryCodeUpdatedAtUtc)
-      : "Recovery-Code hinterlegt";
-    support.appendChild(info);
+  const supportHint = document.createElement("div");
+  supportHint.className = "muted";
+  supportHint.textContent = "Recovery-Codes werden aus Sicherheitsgründen nicht mehr angezeigt. " +
+    "Bei vergessenen Anmeldedaten über «Benutzer» ein temporäres Passwort erzeugen." +
+    (item.hasRecoveryCode && item.recoveryCodeUpdatedAtUtc
+      ? " (Recovery-Code hinterlegt: " + formatDateTime(item.recoveryCodeUpdatedAtUtc) + ")"
+      : "");
+  support.appendChild(supportHint);
 
-    const show = document.createElement("button");
-    show.textContent = "Recovery-Code anzeigen";
-    show.style.marginTop = "6px";
-    const codeBox = document.createElement("div");
-    codeBox.className = "recovery-code hidden";
-    const copy = document.createElement("button");
-    copy.textContent = "Kopieren";
-    copy.className = "hidden";
-    copy.style.marginTop = "6px";
-
-    show.addEventListener("click", async () => {
-      if (!codeBox.classList.contains("hidden")) {
-        codeBox.classList.add("hidden");
-        copy.classList.add("hidden");
-        show.textContent = "Recovery-Code anzeigen";
-        return;
-      }
-
-      show.disabled = true;
-      try {
-        if (!codeBox.textContent) {
-          const data = await adminCall(config.adminGetRecoveryCodeEndpoint, { installationId: item.installationId });
-          codeBox.textContent = data.recoveryCode || "";
-        }
-        codeBox.classList.remove("hidden");
-        copy.classList.remove("hidden");
-        show.textContent = "Recovery-Code ausblenden";
-      } catch (error) {
-        el("adminStatus").textContent = error.message;
-      } finally {
-        show.disabled = false;
-      }
-    });
-
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(codeBox.textContent || "");
-        el("adminStatus").style.color = "#166534";
-        el("adminStatus").textContent = "Recovery-Code wurde in die Zwischenablage kopiert.";
-      } catch {
-        el("adminStatus").style.color = "#b42318";
-        el("adminStatus").textContent = "Recovery-Code konnte nicht automatisch kopiert werden.";
-      }
-    });
-
-    support.appendChild(show);
-    support.appendChild(document.createElement("br"));
-    support.appendChild(codeBox);
-    support.appendChild(document.createElement("br"));
-    support.appendChild(copy);
-  } else {
-    support.innerHTML = '<span class="muted">Noch nicht synchronisiert.</span>';
-  }
+  const usersButton = document.createElement("button");
+  usersButton.textContent = "Benutzer";
+  usersButton.style.marginTop = "6px";
+  usersButton.addEventListener("click", () => toggleUserPanel(item, usersButton, tr));
+  support.appendChild(usersButton);
   tr.appendChild(support);
 
   const actions = document.createElement("td");
@@ -369,6 +322,169 @@ function renderRow(item) {
 
   tr.appendChild(actions);
   return tr;
+}
+
+let openUserPanel = null;
+
+async function toggleUserPanel(item, button, anchorRow) {
+  if (openUserPanel?.installationId === item.installationId) {
+    openUserPanel.row.remove();
+    openUserPanel = null;
+    button.textContent = "Benutzer";
+    return;
+  }
+  if (openUserPanel) {
+    openUserPanel.row.remove();
+    if (openUserPanel.button) openUserPanel.button.textContent = "Benutzer";
+    openUserPanel = null;
+  }
+
+  const row = document.createElement("tr");
+  row.className = "user-panel-row";
+  const cell = document.createElement("td");
+  cell.colSpan = 6;
+  const panel = document.createElement("div");
+  panel.className = "user-panel";
+  const title = document.createElement("strong");
+  title.textContent = "Benutzer" + (item.companyName ? " · " + item.companyName : "");
+  panel.appendChild(title);
+  const result = document.createElement("div");
+  panel.appendChild(result);
+  const list = document.createElement("div");
+  list.className = "muted";
+  list.textContent = "Benutzer werden geladen…";
+  panel.appendChild(list);
+  cell.appendChild(panel);
+  row.appendChild(cell);
+  anchorRow.after(row);
+  openUserPanel = { installationId: item.installationId, row, button };
+  button.textContent = "Benutzer ausblenden";
+
+  await loadCompanyUsers(item, list, result);
+}
+
+async function loadCompanyUsers(item, list, result) {
+  try {
+    const data = await adminCall(config.adminCompanyUsersEndpoint, { installationId: item.installationId });
+    list.className = "";
+    list.innerHTML = "";
+    if (!data.company) {
+      const note = document.createElement("div");
+      note.className = "muted";
+      note.textContent = "Für diese Installation ist noch keine Firma mit Benutzern synchronisiert. " +
+        "Die App muss zuerst den Online-Zugang synchronisieren.";
+      list.appendChild(note);
+      return;
+    }
+    const companyLine = document.createElement("div");
+    companyLine.className = "muted";
+    companyLine.textContent = [data.company.companyName, data.company.companyCode ? "Firmen-Code " + data.company.companyCode : ""]
+      .filter(Boolean).join(" · ");
+    list.appendChild(companyLine);
+
+    const users = Array.isArray(data.users) ? data.users : [];
+    if (!users.length) {
+      const note = document.createElement("div");
+      note.className = "muted";
+      note.textContent = "Keine Benutzer vorhanden.";
+      list.appendChild(note);
+      return;
+    }
+
+    const table = document.createElement("table");
+    table.className = "user-table";
+    const head = document.createElement("thead");
+    head.innerHTML = "<tr><th>Name</th><th>Benutzername</th><th>Rolle</th><th>Status</th>" +
+      "<th>Letzter Login</th><th>Passwortänderung nötig</th><th></th></tr>";
+    table.appendChild(head);
+    const body = document.createElement("tbody");
+    for (const user of users) {
+      const tr = document.createElement("tr");
+      const cells = [
+        user.displayName || "—",
+        user.username || "—",
+        user.role || "—",
+        user.isActive ? "Aktiv" : "Inaktiv",
+        user.lastLoginAtUtc ? formatDateTime(user.lastLoginAtUtc) : "—",
+        user.mustChangePassword
+          ? "Ja" + (user.temporaryPasswordExpiresAtUtc ? " (temporär bis " + formatDateTime(user.temporaryPasswordExpiresAtUtc) + ")" : "")
+          : "Nein"
+      ];
+      for (const value of cells) {
+        const td = document.createElement("td");
+        td.textContent = value;
+        tr.appendChild(td);
+      }
+      const actionCell = document.createElement("td");
+      if (user.isActive) {
+        const reset = document.createElement("button");
+        reset.textContent = "Passwort zurücksetzen";
+        reset.addEventListener("click", () => resetUserPassword(item, user, reset, list, result));
+        actionCell.appendChild(reset);
+      }
+      tr.appendChild(actionCell);
+      body.appendChild(tr);
+    }
+    table.appendChild(body);
+    list.appendChild(table);
+  } catch (error) {
+    list.className = "status";
+    list.textContent = error.message;
+  }
+}
+
+async function resetUserPassword(item, user, button, list, result) {
+  if (!confirm(`Passwort für ${user.displayName || user.username} (${user.username}) wirklich zurücksetzen? ` +
+      "Das bisherige Passwort wird sofort ungültig und ein temporäres Passwort erzeugt."))
+    return;
+  button.disabled = true;
+  try {
+    const data = await adminCall(config.adminResetUserPasswordEndpoint, {
+      installationId: item.installationId,
+      sourceUserId: user.sourceUserId
+    });
+    result.innerHTML = "";
+    const box = document.createElement("div");
+    box.className = "temp-password-box";
+    const heading = document.createElement("strong");
+    heading.textContent = "Temporäres Passwort für " + (data.username || user.username);
+    box.appendChild(heading);
+    const codeLine = document.createElement("div");
+    const code = document.createElement("span");
+    code.className = "recovery-code";
+    code.textContent = data.temporaryPassword || "";
+    codeLine.appendChild(code);
+    const copy = document.createElement("button");
+    copy.textContent = "Kopieren";
+    copy.style.marginLeft = "8px";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(data.temporaryPassword || "");
+        el("adminStatus").style.color = "#166534";
+        el("adminStatus").textContent = "Temporäres Passwort wurde in die Zwischenablage kopiert.";
+      } catch {
+        el("adminStatus").style.color = "#b42318";
+        el("adminStatus").textContent = "Temporäres Passwort konnte nicht automatisch kopiert werden.";
+      }
+    });
+    codeLine.appendChild(copy);
+    box.appendChild(codeLine);
+    const hint = document.createElement("div");
+    hint.className = "muted";
+    hint.textContent = "Bitte sicher an den Benutzer weitergeben. Gültig bis " +
+      formatDateTime(data.expiresAtUtc) + ". Beim ersten Login muss ein neues Passwort gesetzt werden. " +
+      "Das temporäre Passwort wird nur einmal angezeigt und kann danach nicht mehr abgerufen werden.";
+    box.appendChild(hint);
+    result.appendChild(box);
+    el("adminStatus").style.color = "#166534";
+    el("adminStatus").textContent = "Passwort für " + (data.username || user.username) + " wurde zurückgesetzt.";
+    await loadCompanyUsers(item, list, result);
+  } catch (error) {
+    el("adminStatus").style.color = "#b42318";
+    el("adminStatus").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function extend(installationId, days, companyName = "") {

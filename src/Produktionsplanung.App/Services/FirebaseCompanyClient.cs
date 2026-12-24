@@ -21,6 +21,8 @@ public sealed class FirebaseCompanyProfile
     public string Username { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string Role { get; set; } = "";
+    public bool MustChangePassword { get; set; }
+    public DateTime? TemporaryPasswordExpiresAtUtc { get; set; }
     public DateTime LicenseValidUntilUtc { get; set; }
     public string? DataSetId { get; set; }
     public List<FirebasePublicUser> Users { get; set; } = new();
@@ -29,7 +31,7 @@ public sealed class FirebaseCompanyProfile
     public DateTime TokenExpiresAtUtc { get; set; }
     public DateTime LastVerifiedAtUtc { get; set; }
 }
-public sealed record FirebasePublicUser(int Id, string Username, string DisplayName, string Role, bool IsActive);
+public sealed record FirebasePublicUser(int Id, string Username, string DisplayName, string Role, bool IsActive, bool MustChangePassword = false, DateTime? TemporaryPasswordExpiresAtUtc = null);
 internal sealed class FirebaseAuthTokens
 {
     public string IdToken { get; set; } = "";
@@ -85,6 +87,13 @@ public static class FirebaseCompanyClient
         var settings = AppSettingsService.Load();
         using var login = await Http.PostAsJsonAsync(RequireHttps(settings.FirebaseAuthEndpoint), new { companyCode, username, password },Json,token).ConfigureAwait(false);
         var body = await ReadAsync<JsonElement>(login,token).ConfigureAwait(false);
+        var loginMustChangePassword = body.TryGetProperty("mustChangePassword", out var mustChange) &&
+                                      mustChange.ValueKind == JsonValueKind.True;
+        DateTime? loginTemporaryExpiresAtUtc = null;
+        if (body.TryGetProperty("temporaryPasswordExpiresAtUtc", out var temporaryExpiry) &&
+            temporaryExpiry.ValueKind == JsonValueKind.String &&
+            temporaryExpiry.TryGetDateTime(out var parsedExpiry))
+            loginTemporaryExpiresAtUtc = parsedExpiry;
         var custom = body.GetProperty("customToken").GetString();
         using var exchange = await Http.PostAsJsonAsync("https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key="+Uri.EscapeDataString(settings.FirebaseWebApiKey),new { token=custom, returnSecureToken=true },Json,token).ConfigureAwait(false);
         var auth = await ReadAsync<FirebaseAuthTokens>(exchange,token).ConfigureAwait(false);
@@ -95,6 +104,8 @@ public static class FirebaseCompanyClient
             var identity = LicenseService.EnsureLocalLicenseIdentity();
             var joined = await CallAsync<FirebaseCompanyProfile>("cloudCompanyJoin",new { installationId=identity.LicenseInstallationId, secret=identity.LicenseSecret },token).ConfigureAwait(false);
             if (!Guid.TryParse(joined.CompanyId,out _) || !UserRoles.All.Contains(joined.Role) || joined.SourceUserId < 1) throw new InvalidOperationException("Ungültige Firmenanmeldung.");
+            joined.MustChangePassword = joined.MustChangePassword || loginMustChangePassword;
+            joined.TemporaryPasswordExpiresAtUtc ??= loginTemporaryExpiresAtUtc;
             joined.IdToken=Profile.IdToken; joined.RefreshToken=Profile.RefreshToken; joined.TokenExpiresAtUtc=Profile.TokenExpiresAtUtc; joined.LastVerifiedAtUtc=DateTime.UtcNow;
             Profile=joined; return joined;
         }
@@ -109,11 +120,42 @@ public static class FirebaseCompanyClient
             var settings=AppSettingsService.Load();
             var validated=await CallAsync<FirebaseCompanyProfile>("cloudCompanyJoin",new { installationId=settings.LicenseInstallationId, secret=settings.LicenseSecret },token).ConfigureAwait(false);
             if(validated.CompanyId!=Profile.CompanyId||validated.SourceUserId!=Profile.SourceUserId||validated.Role!=Profile.Role)return false;
-            Profile.LastVerifiedAtUtc=DateTime.UtcNow;Profile.CompanyName=validated.CompanyName;Profile.Username=validated.Username;Profile.DisplayName=validated.DisplayName;Profile.SiteName=validated.SiteName;Profile.LicenseValidUntilUtc=validated.LicenseValidUntilUtc;PersistSession();return true;
+            Profile.LastVerifiedAtUtc=DateTime.UtcNow;Profile.CompanyName=validated.CompanyName;Profile.Username=validated.Username;Profile.DisplayName=validated.DisplayName;Profile.SiteName=validated.SiteName;Profile.LicenseValidUntilUtc=validated.LicenseValidUntilUtc;Profile.MustChangePassword=validated.MustChangePassword;Profile.TemporaryPasswordExpiresAtUtc=validated.TemporaryPasswordExpiresAtUtc;PersistSession();return true;
         }
         catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException) { return OfflineAccessAllowed; }
         catch(FirebaseCloudException) { Profile.LastVerifiedAtUtc=DateTime.MinValue;PersistSession();return false; }
     }
+    /// <summary>
+    /// Setzt mit einem temporären Passwort (Admin-/Lizenz-Reset) ein neues
+    /// Passwort auf dem Server. Kein Login nötig; der Server prüft Firmen-Code,
+    /// Benutzername, temporäres Passwort und dessen Ablauf.
+    /// </summary>
+    public static async Task ChangeTemporaryPasswordAsync(
+        string companyCode, string username, string temporaryPassword, string newPassword,
+        CancellationToken token = default)
+    {
+        if (string.IsNullOrWhiteSpace(companyCode) || string.IsNullOrWhiteSpace(username) ||
+            string.IsNullOrWhiteSpace(temporaryPassword))
+            throw new InvalidOperationException("Bitte Firmen-Code, Benutzername und temporäres Passwort eingeben.");
+        if (PasswordService.ValidatePassword(newPassword) is { } validation)
+            throw new InvalidOperationException(validation);
+        if (string.Equals(temporaryPassword, newPassword, StringComparison.Ordinal))
+            throw new InvalidOperationException("Das neue Passwort muss sich vom temporären Passwort unterscheiden.");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var settings = AppSettingsService.Load();
+        var endpoint = RequireHttps(settings.FirebaseCloudBaseUrl.TrimEnd('/') + "/changeTemporaryPassword");
+        using var response = await Http.PostAsJsonAsync(endpoint,
+            new { companyCode = companyCode.Trim(), username = username.Trim(), temporaryPassword, newPassword },
+            Json, timeout.Token).ConfigureAwait(false);
+        var result = await ReadAsync<OkResponse>(response, timeout.Token).ConfigureAwait(false);
+        if (!result.Ok)
+            throw new InvalidOperationException("Das Passwort konnte nicht gesetzt werden. Bitte Eingaben prüfen oder einen Administrator um ein neues temporäres Passwort bitten.");
+    }
+
+    private sealed class OkResponse { public OkResponse() { } public bool Ok { get; set; } }
+
     public static async Task<T> CallAsync<T>(string endpoint, object payload, CancellationToken token = default)
     {
         if (Profile is null) throw new InvalidOperationException("Bitte mit dem Firmenkonto anmelden.");
