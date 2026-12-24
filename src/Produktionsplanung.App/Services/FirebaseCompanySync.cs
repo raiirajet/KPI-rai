@@ -36,6 +36,24 @@ public static class FirebaseCompanySync
         await FirebaseCompanyClient.CallAsync<object>("cloudImportComplete",new { dataSetId=stage.DataSetId },token);
         FirebaseCompanyClient.Profile!.DataSetId=stage.DataSetId;
     }
+    /// <summary>
+    /// V15.1: Erste Cloud-Übernahme mit leerem Stand freigeben (Administrator).
+    /// Erzeugt einen leeren aktiven Datenstand auf dem Server; lokale Daten
+    /// werden nicht übernommen. Der Server prüft die Administrator-Rolle.
+    /// </summary>
+    public static async Task ImportEmptyAsync(CancellationToken token=default)
+    {
+        var temporary=Path.Combine(Path.GetTempPath(),"solutioncompakt-empty-"+Guid.NewGuid().ToString("N")+".db");
+        try
+        {
+            using(var db=new AppDbContext(temporary))
+            {
+                db.Database.EnsureCreated();DatabaseSchemaUpdater.Apply(db);FirebaseCloudStorage.EnsureTables(db);
+                await ImportAsync(db,token);
+            }
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); if(File.Exists(temporary))File.Delete(temporary); }
+    }
     public static async Task ConnectAsync(string password,CancellationToken token=default)
     {
         var profile=FirebaseCompanyClient.Profile!;var destination=FirebaseCompanyClient.CachePath(profile);

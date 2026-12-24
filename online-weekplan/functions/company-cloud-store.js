@@ -33,6 +33,9 @@ class CompanyCloudStore {
     return { ref, company, user, claims, licenseUntil: until.toISOString() };
   }
   admin(access) { if (access.user.role !== 'Administrator') throw new CloudError(403, 'Administrator erforderlich.'); }
+  // V15.1: Erste Cloud-Übernahme nur durch Firmenadministrator mit
+  // abgeschlossenem Passwortwechsel (Temp-Passwort allein genügt nicht).
+  firstReleaseAdmin(access) { this.admin(access); if (access.user.mustChangePassword === true) throw new CloudError(403, 'Bitte zuerst ein neues Passwort setzen, dann die erste Cloud-Übernahme freigeben.'); }
   writable(access) { if (!['Administrator', 'Planer'].includes(access.user.role)) throw new CloudError(403, 'Keine Schreibberechtigung.'); }
   dataset(access) {
     if (!id(access.company.activeDataSet || '')) throw new CloudError(409, 'Die Firma muss ihre Daten zunächst in der App mit Firebase verbinden.');
@@ -55,7 +58,7 @@ class CompanyCloudStore {
     return { companyId: claims.companyId, companyCode: access.company.companyCode, companyName: access.company.companyName, siteName: access.company.siteName || "", userSetVersion: access.company.activeUserVersion || "legacy", sourceUserId: claims.sourceUserId, username: access.user.username, displayName: access.user.displayName || access.user.username, role: access.user.role, licenseValidUntilUtc: access.licenseUntil, credentialVersion: access.user.credentialVersion || "legacy", mustChangePassword: access.user.mustChangePassword === true, temporaryPasswordExpiresAtUtc: passwordReset.toIsoOrNull(access.user.temporaryPasswordExpiresAtUtc), lastLoginAtUtc: passwordReset.toIsoOrNull(access.user.lastLoginAtUtc), dataSetId: access.company.activeDataSet || null, users: await this.profiles(access) };
   }
   async beginImport(claims, device, input) {
-    const access = await this.authorize(claims, device); this.admin(access);
+    const access = await this.authorize(claims, device); this.firstReleaseAdmin(access);
     if (access.company.activeDataSet) throw new CloudError(409, 'Diese Firma hat bereits gemeinsame Daten.');
     if (!Number.isSafeInteger(input.entryCount) || input.entryCount < 0 || input.entryCount > 1000000) throw new CloudError(400, 'Ungültige Datenmenge.');
     const dataSetId = uuid();
@@ -63,7 +66,7 @@ class CompanyCloudStore {
     return { dataSetId };
   }
   async importPage(claims, device, input) {
-    const access = await this.authorize(claims, device); this.admin(access);
+    const access = await this.authorize(claims, device); this.firstReleaseAdmin(access);
     if (!id(input.dataSetId) || !Array.isArray(input.records) || input.records.length > 100) throw new CloudError(400, 'Ungültiger Upload.');
     input.records.forEach(validateRecord);
     const ds = access.ref.collection('dataSets').doc(input.dataSetId);
@@ -125,7 +128,7 @@ class CompanyCloudStore {
     return locked;
   }
   async completeImport(claims, device, input) {
-    const a = await this.authorize(claims, device); this.admin(a);
+    const a = await this.authorize(claims, device); this.firstReleaseAdmin(a);
     if (!id(input.dataSetId)) throw new CloudError(400, 'Ungültiger Import.');
     const ds = a.ref.collection('dataSets').doc(input.dataSetId);
     const state = await this.db.runTransaction(async tx => {
@@ -153,8 +156,10 @@ class CompanyCloudStore {
       const current = await this.authorize(claims, device, tx); this.admin(current);
       const currentStage = (await tx.get(ds)).data();
       if (current.company.activeDataSet || currentStage?.status !== 'validating') throw new CloudError(409, 'Import wurde bereits veröffentlicht.');
-      tx.set(ds, { status: 'active', completedAtUtc: new Date().toISOString(), sequence: 0 }, { merge: true });
-      tx.set(current.ref, { activeDataSet: input.dataSetId, cloudDataEnabled: true }, { merge: true });
+      const releasedAtUtc = new Date().toISOString();
+      tx.set(ds, { status: 'active', completedAtUtc: releasedAtUtc, sequence: 0, releasedByUserId: claims.sourceUserId, releasedByUsername: current.user.username, recordCount: state.expectedCount }, { merge: true });
+      tx.set(current.ref, { activeDataSet: input.dataSetId, cloudDataEnabled: true, cloudReleasedAtUtc: releasedAtUtc, cloudReleasedByUserId: claims.sourceUserId, cloudReleasedByUsername: current.user.username }, { merge: true });
+      tx.set(current.ref.collection('cloudAudit').doc(uuid()), { action: 'first_cloud_release', atUtc: releasedAtUtc, byUserId: claims.sourceUserId, byUsername: current.user.username, dataSetId: input.dataSetId, recordCount: state.expectedCount, emptyStart: state.expectedCount === 0 });
     });
     return { dataSetId: input.dataSetId };
   }

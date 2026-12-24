@@ -115,7 +115,8 @@ internal static partial class Program
             ("Cloud schema falls back to embedded resource when file missing or invalid", CloudSchemaFallsBackToEmbeddedResource),
             ("Trashed/deleted company blocks trial and offline access", CompanyTrashLicenseGateBlocksTrialAndOffline),
             ("Trashed company windows show local data options", CompanyTrashWindowsShowLocalDataOptions),
-            ("Trashed company local data archive and removal", CompanyTrashLocalDataArchiveAndRemove)
+            ("Trashed company local data archive and removal", CompanyTrashLocalDataArchiveAndRemove),
+            ("First cloud release administrator not deadlocked", FirstCloudReleaseAdministratorNotDeadlocked)
         };
         var failed = 0;
         var failedNames = new List<string>();

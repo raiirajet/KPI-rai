@@ -510,19 +510,65 @@ public partial class LoginWindow : Window
             }
             if (profile.DataSetId is null)
             {
-                if (reboundFromDifferentCompany)
-                    throw new InvalidOperationException(
-                        "Die neue Firma hat noch keine Cloud-Daten freigegeben. Die archivierten lokalen Daten der bisherigen Firma " +
-                        "werden nicht automatisch importiert. Bitte den Firmenadministrator um die erste Cloud-Übernahme von einem " +
-                        "PC dieser Firma bitten.");
-                if (!_hasUsers || profile.Role != UserRoles.Administrator)
-                    throw new InvalidOperationException("Die Firma hat ihre Daten noch nicht freigegeben. Bitte den Firmenadministrator um die erste Cloud-Übernahme bitten.");
-                using (var preview = new AppDbContext(AppPaths.LocalDatabasePath))
+                // V15.1: Kein Deadlock mehr. Ein Firmenadministrator gibt die
+                // erste Cloud-Übernahme hier direkt frei (nach erfolgreicher
+                // Anmeldung und abgeschlossener Passwortänderung oben), statt
+                // an sich selbst verwiesen zu werden.
+                var choice = FirstCloudRelease.Decide(profile.Role, reboundFromDifferentCompany);
+                if (choice == FirstCloudReleaseChoice.BlockedNotAdministrator)
+                    throw new InvalidOperationException(FirstCloudRelease.BlockedMessage(profile.CompanyName, profile.Users));
+
+                if (choice == FirstCloudReleaseChoice.AdministratorEmptyOnly)
                 {
-                    var count = FirebaseCloudStorage.Export(preview).Count;
-                    if (MessageBox.Show($"{count} vorhandene Datensätze von {profile.CompanyName} in Firebase übernehmen?\n\nDie lokale Datenbank bleibt als Rückfallkopie erhalten.", "Firmendaten verbinden", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                    // Lokale Daten gehören zur bisherigen Firma und wurden
+                    // beim Verbinden archiviert; sie werden nie importiert.
+                    if (MessageBox.Show(
+                            $"Die Firma {profile.CompanyName} hat ihre Daten noch nicht freigegeben (erste Cloud-Übernahme steht aus).\n\n" +
+                            "Sie sind Firmenadministrator und können die Freigabe jetzt erteilen. " +
+                            "Die archivierten lokalen Daten der bisherigen Firma werden dabei NICHT übernommen; " +
+                            "die Firma startet mit einem leeren Cloud-Stand.\n\n" +
+                            "Erste Cloud-Übernahme jetzt mit leerem Stand freigeben?",
+                            "Erste Cloud-Übernahme freigeben", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                    { SetStatus("Freigabe abgebrochen. Die Firma hat weiterhin keine Cloud-Daten freigegeben."); return; }
+                    SetStatus("Leerer Cloud-Stand wird freigegeben…", true);
+                    await FirebaseCompanySync.ImportEmptyAsync();
                 }
-                await Task.Run(async () => { using var source = new AppDbContext(AppPaths.LocalDatabasePath); await FirebaseCompanySync.ImportAsync(source); });
+                else
+                {
+                    var localCount = 0;
+                    if (_hasUsers)
+                    {
+                        using var preview = new AppDbContext(AppPaths.LocalDatabasePath);
+                        localCount = FirebaseCloudStorage.Export(preview).Count;
+                    }
+                    var answer = MessageBox.Show(
+                        $"Die Firma {profile.CompanyName} hat ihre Daten noch nicht freigegeben (erste Cloud-Übernahme steht aus).\n\n" +
+                        "Sie sind Firmenadministrator und können die Freigabe jetzt erteilen:\n\n" +
+                        $"• JA: Die lokalen Daten dieses PCs ({localCount} Datensätze) als ersten Cloud-Stand übernehmen. " +
+                        "Die lokale Datenbank bleibt als Rückfallkopie erhalten.\n" +
+                        "• NEIN: Mit leerem Cloud-Stand starten. Vorher wird ein Backup/Archiv der lokalen Daten erstellt.\n" +
+                        "• ABBRECHEN: Nichts freigeben.",
+                        "Erste Cloud-Übernahme freigeben", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                    if (answer == MessageBoxResult.Cancel)
+                    { SetStatus("Freigabe abgebrochen. Die Firma hat weiterhin keine Cloud-Daten freigegeben."); return; }
+                    if (answer == MessageBoxResult.Yes && _hasUsers)
+                    {
+                        SetStatus("Lokale Daten werden als erster Cloud-Stand übernommen…", true);
+                        await Task.Run(async () => { using var source = new AppDbContext(AppPaths.LocalDatabasePath); await FirebaseCompanySync.ImportAsync(source); });
+                    }
+                    else
+                    {
+                        // Leer starten: lokale Daten vorher sichern/archivieren.
+                        if (_hasUsers)
+                        {
+                            SetStatus("Backup/Archiv der lokalen Daten wird erstellt…", true);
+                            var archive = CompanyIdentityService.ArchiveLocalCompanyData("vor leerem Cloud-Start (erste Cloud-Übernahme)");
+                            SetStatus($"Archiv erstellt: {archive}", true);
+                        }
+                        SetStatus("Leerer Cloud-Stand wird freigegeben…", true);
+                        await FirebaseCompanySync.ImportEmptyAsync();
+                    }
+                }
             }
             await FirebaseCompanySync.ConnectAsync(password);
             PasswordBox.Clear();
