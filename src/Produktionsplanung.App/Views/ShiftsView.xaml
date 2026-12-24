@@ -82,7 +82,7 @@
                     <TextBox Text="{Binding BreakMinutes}" Margin="0,0,0,12" />
 
                     <TextBlock Text="Kurzzeichen (z. B. F, S, N)" Style="{StaticResource FieldLabelTextStyle}" />
-                    <TextBox Text="{Binding ShortCode, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" MaxLength="12" />
+                    <TextBox Text="{Binding ShortCode, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" MaxLength="24" />
 
                     <TextBlock Text="Schichtfarbe (Hex, leer = Stationsfarbe)" Style="{StaticResource FieldLabelTextStyle}" />
                     <TextBox Text="{Binding Color, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,16"
