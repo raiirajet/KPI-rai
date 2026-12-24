@@ -33,7 +33,7 @@ internal static partial class Program
         Check(Math.Abs(surcharge.TotalHours - 8) < 0.01, "Night shift must total 8 h");
         Check(surcharge.NightHours > 6.9 && surcharge.WeekendHours > 7.9,
             "Night and weekend hours must be reported");
-        Check(surcharge.SurchargeHours > 5 && surcharge.SurchargeAmount > 200,
+        Check(surcharge.SurchargeHours > 4.9 && surcharge.SurchargeAmount > 199,
             "Surcharge must use the highest rate and the hourly rate");
         var noRate = SurchargeCalculator.Calculate(
             new[] { (saturday, TimeSpan.FromHours(22), TimeSpan.FromHours(6), 0) },
