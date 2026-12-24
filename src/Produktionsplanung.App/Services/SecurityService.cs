@@ -79,6 +79,19 @@ public static class PasswordService
         return $"Temp-{Segment()}-{Segment()}-{Pick(digits)}{Pick(digits)}";
     }
 
+    /// <summary>
+    /// Erkennt das Format eines temporären Passworts (Temp-XXXX-XXXX-99),
+    /// um im Login-Fenster auf den Firmen-/Cloud-Weg hinzuweisen: Ein in
+    /// der Lizenzverwaltung erzeugtes Temp-Passwort gilt auf dem Server und
+    /// wird von der rein lokalen Anmeldung abgelehnt.
+    /// </summary>
+    public static bool IsTemporaryPasswordFormat(string? password)
+    {
+        var value = (password ?? string.Empty).Trim();
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            value, @"^Temp-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[0-9]{2}$");
+    }
+
     public static bool IsTemporaryPasswordExpired(UserAccount user) =>
         user.MustChangePassword &&
         user.TemporaryPasswordExpiresAtUtc is { } expiresAtUtc &&

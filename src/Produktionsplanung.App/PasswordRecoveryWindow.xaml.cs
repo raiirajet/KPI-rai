@@ -60,7 +60,7 @@ public partial class PasswordRecoveryWindow : Window
         SetStatus(string.Empty);
         var companyCode = CompanyCodeBox.Text.Trim();
         var username = TemporaryUsernameBox.Text.Trim();
-        var temporaryPassword = TemporaryPasswordBox.Password;
+        var temporaryPassword = TemporaryPasswordBox.Password.Trim();
         var newPassword = TemporaryNewPasswordBox.Password;
 
         if (string.IsNullOrWhiteSpace(companyCode) || string.IsNullOrWhiteSpace(username) ||

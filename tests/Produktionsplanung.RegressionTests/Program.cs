@@ -1935,6 +1935,14 @@ internal static partial class Program
         }
         Check(PasswordService.TemporaryPasswordLifetime == TimeSpan.FromDays(7),
             "Temporary password lifetime is not 7 days");
+        Check(generated.All(PasswordService.IsTemporaryPasswordFormat),
+            "Generated temporary passwords are not recognized by the format check");
+        Check(PasswordService.IsTemporaryPasswordFormat("  Temp-ABCD-EFGH-42 "),
+            "Temporary password format check does not tolerate surrounding spaces");
+        Check(!PasswordService.IsTemporaryPasswordFormat("MeinPasswort123") &&
+              !PasswordService.IsTemporaryPasswordFormat("Temp-ABCD-42") &&
+              !PasswordService.IsTemporaryPasswordFormat(null),
+            "Temporary password format check accepts non-temporary passwords");
 
         UserAccount administrator;
         UserAccount target;

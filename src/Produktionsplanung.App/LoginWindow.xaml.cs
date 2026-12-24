@@ -236,9 +236,10 @@ public partial class LoginWindow : Window
 
         if (!_registrationMode && CloudLoginCheckBox.IsChecked == true)
         {
-            await LoginCompanyAsync(username, password);
+            await LoginCompanyAsync(username, password.Trim());
             return;
         }
+
         var localLicense = await LicenseService.EvaluateStartupAsync();
         if (!localLicense.Allowed) { SetStatus(localLicense.Message); return; }
         if (!_registrationMode && !_hasUsers)
@@ -291,6 +292,21 @@ public partial class LoginWindow : Window
         var login = AuthenticationService.Login(username, password);
         if (!login.Success || login.User is null)
         {
+            // Ein temporäres Passwort aus der Lizenzverwaltung gilt auf dem
+            // Server (Firmenkonto), nicht in der lokalen Datenbank dieses
+            // PCs. Lokal erzeugte Temp-Passwörter kommen oben durch; scheitert
+            // ein Temp-Format lokal, auf den Firmen-Weg umschalten statt nur
+            // «ungültig» zu melden.
+            if (!_registrationMode && PasswordService.IsTemporaryPasswordFormat(password))
+            {
+                CloudLoginCheckBox.IsChecked = true;
+                SetStatus("Dieses temporäre Passwort gilt nicht für die lokale Anmeldung dieses PCs. " +
+                          "Stammt es aus der Lizenzverwaltung, gehört es zum Firmenkonto (Cloud): " +
+                          "Firmen-Code prüfen und erneut «Anmelden» klicken – oder über «Passwort vergessen?» " +
+                          "im Reiter «Temporäres Passwort» direkt ein neues Passwort setzen.");
+                CloudCompanyCodeBox.Focus();
+                return;
+            }
             SetStatus(login.Message);
             return;
         }
