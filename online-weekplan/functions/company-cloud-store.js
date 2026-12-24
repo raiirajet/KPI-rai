@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const { userCollection } = require('./snapshot-store');
 const { CloudError, schema, id, validateRecord, uniqueKeys, messageInput, workstationCycleIds } = require('./cloud-validation');
 const passwordReset = require('./password-reset');
+const companyTrash = require('./company-trash');
 const hash = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const uuid = () => crypto.randomUUID().replaceAll('-', '');
 const iso = x => x?.toDate?.().toISOString() || x || null;
@@ -13,8 +14,13 @@ class CompanyCloudStore {
     if (!claims || !/^[A-Za-z0-9_-]{16,100}$/.test(claims.companyId || '') || !Number.isSafeInteger(claims.sourceUserId) || claims.sourceUserId < 1) throw new CloudError(401, 'Bitte erneut anmelden.');
     const ref = this.db.collection('companies').doc(claims.companyId);
     const snap = await read(ref); const company = snap.data();
-    if (!snap.exists || company.isActive === false || !company.licenseInstallationId) throw new CloudError(403, 'Firma ist nicht freigeschaltet.');
+    if (!snap.exists || !company.licenseInstallationId) throw new CloudError(403, 'Firma ist nicht freigeschaltet.');
+    // Already authenticated token holders get the clear trash message;
+    // unauthenticated callers never reach this check.
+    if (companyTrash.isTrashed(company)) throw new CloudError(403, companyTrash.TRASHED_MESSAGE, { code: 'company_trashed' });
+    if (company.isActive === false) throw new CloudError(403, 'Firma ist nicht freigeschaltet.');
     const license = (await read(this.db.collection('licenses').doc(company.licenseInstallationId))).data();
+    if (companyTrash.isTrashed(license)) throw new CloudError(403, companyTrash.TRASHED_MESSAGE, { code: 'company_trashed' });
     const until = license?.validUntil?.toDate?.();
     if (license?.status !== 'active' || !until || until <= new Date()) throw new CloudError(403, 'Firmenlizenz ist gesperrt oder abgelaufen.');
     const user = (await read(userCollection(ref, company).doc(String(claims.sourceUserId)))).data();

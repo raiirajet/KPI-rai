@@ -61,8 +61,11 @@ exports.adminSetLicenseExpiry = onRequest({ region: "europe-west1" }, async (req
       return fail(res, 400, "Installation und ein gültiges Ablaufdatum sind erforderlich.");
 
     const ref = db.collection("licenses").doc(installationId);
-    if (!(await ref.get()).exists)
+    const existing = await ref.get();
+    if (!existing.exists)
       return fail(res, 404, "Registrierung nicht gefunden.");
+    if (existing.data().status === "trashed" || existing.data().deletedAtUtc)
+      return res.status(409).json({ error: "Diese Firma befindet sich im Papierkorb. Bitte zuerst wiederherstellen.", code: "company_trashed" });
 
     await ref.set({
       status: "active",

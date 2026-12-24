@@ -20,5 +20,8 @@
   "adminSetLicenseStatusEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminSetLicenseStatus",
   "adminCompanyUsersEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminCompanyUsers",
   "adminResetUserPasswordEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminResetUserPassword",
+  "adminTrashCompanyEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminTrashCompany",
+  "adminRestoreCompanyEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminRestoreCompany",
+  "adminPurgeCompanyEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/adminPurgeCompany",
   "changeTemporaryPasswordEndpoint": "https://europe-west1-solution-compact.cloudfunctions.net/changeTemporaryPassword"
 }

@@ -13,6 +13,8 @@ public sealed class ProviderLicenseRecord
     public string ContactEmail { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public DateTime? ValidUntilUtc { get; set; }
+    /// <summary>V15: Früheste endgültige Löschung bei Firma im Papierkorb.</summary>
+    public DateTime? PurgeAfterUtc { get; set; }
     public DateTime? CreatedAtUtc { get; set; }
     public DateTime? RequestedAtUtc { get; set; }
     public DateTime? LastCheckedAtUtc { get; set; }
@@ -25,6 +27,20 @@ public sealed class ProviderLicenseRecord
             ? "expired"
             : Status;
     public string ValidUntilText => ValidUntilUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—";
+    /// <summary>V15: Papierkorb/gelöscht in der Lizenzverwaltung erkennbar anzeigen.</summary>
+    public string StatusText => EffectiveStatus switch
+    {
+        LicenseService.StatusTrashed => PurgeAfterUtc is { } purge
+            ? $"Papierkorb bis {purge.ToLocalTime():dd.MM.yyyy}"
+            : "Papierkorb (30 Tage)",
+        LicenseService.StatusDeleted => "Endgültig gelöscht",
+        LicenseService.StatusSuspended => "Gesperrt",
+        "active" => "Aktiv",
+        "expired" => "Abgelaufen",
+        "pending" => "Ausstehend",
+        "" => "—",
+        _ => EffectiveStatus
+    };
     public string LastCheckedText => LastCheckedAtUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—";
 }
 

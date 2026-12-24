@@ -39,6 +39,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Provider audit, deletion tombstones and rate-limit state: server-side only.
+    match /providerAudit/{entryId} { allow read, write: if false; }
+    match /deletedInstallations/{installationHash} { allow read, write: if false; }
+    match /securityAttempts/{attemptId} { allow read, write: if false; }
+
     match /companies/{companyId} {
       allow read: if sameCompany(companyId);
       allow write: if false;

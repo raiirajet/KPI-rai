@@ -106,7 +106,8 @@ public partial class PasswordRecoveryWindow : Window
             }
             catch (Exception localEx)
             {
-                localMessage = $" Der lokale Abgleich war nicht möglich ({localEx.Message}); das neue Passwort wird beim nächsten Firmen-Login übernommen.";
+                FriendlyError.Log("Lokaler Passwort-Abgleich fehlgeschlagen", localEx);
+                localMessage = " Der lokale Abgleich war nicht möglich; das neue Passwort wird beim nächsten Firmen-Login übernommen.";
             }
             OnlineAccessSyncService.QueueSync();
 
@@ -119,7 +120,7 @@ public partial class PasswordRecoveryWindow : Window
         catch (FirebaseCloudException ex)
         {
             // Servermeldung (z. B. temporäres Passwort falsch oder abgelaufen).
-            SetStatus(ex.Message);
+            SetStatus(FriendlyError.Describe(ex));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -127,7 +128,7 @@ public partial class PasswordRecoveryWindow : Window
         }
         catch (Exception ex)
         {
-            SetStatus(ex.Message);
+            SetStatus(FriendlyError.Describe(ex));
         }
         finally
         {

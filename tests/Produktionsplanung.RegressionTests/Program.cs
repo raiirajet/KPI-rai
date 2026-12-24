@@ -111,7 +111,11 @@ internal static partial class Program
             ("Clear structure navigation, dashboard sections and first steps", ClearStructureNavigationDashboardAndFirstSteps),
             ("Setup wizard applies presets idempotently and skippable", SetupWizardApplyIdempotentAndSkippable),
             ("Week plan drag and drop validation, matrix, move copy delete undo", WeekPlanDragDropValidationAndMatrix),
-            ("Customization design rules holidays surcharges rotation auto-staff", CustomizationDesignRulesAndAutoStaff)
+            ("Customization design rules holidays surcharges rotation auto-staff", CustomizationDesignRulesAndAutoStaff),
+            ("Cloud schema falls back to embedded resource when file missing or invalid", CloudSchemaFallsBackToEmbeddedResource),
+            ("Trashed/deleted company blocks trial and offline access", CompanyTrashLicenseGateBlocksTrialAndOffline),
+            ("Trashed company windows show local data options", CompanyTrashWindowsShowLocalDataOptions),
+            ("Trashed company local data archive and removal", CompanyTrashLocalDataArchiveAndRemove)
         };
         var failed = 0;
         var failedNames = new List<string>();

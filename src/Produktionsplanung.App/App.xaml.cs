@@ -69,7 +69,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             MessageBox.Show(
-                "SolutionCompakt konnte den Datenspeicher nicht initialisieren.\n\n" + ex.Message +
+                "SolutionCompakt konnte den Datenspeicher nicht initialisieren.\n\n" + FriendlyError.Describe(ex) +
                 (CentralModeService.IsEnabled
                     ? $"\n\nZentralmodus-Konfiguration: {CentralModeService.ConfigPath}"
                     : string.Empty),
@@ -92,6 +92,30 @@ public partial class App : Application
             return;
         }
 
+        // V15: Firma im Papierkorb/gelöscht – Lizenzfenster mit verständlicher
+        // Meldung, Export/Entfernen der lokalen Daten und erneuter Prüfung
+        // nach Wiederherstellung. Kein Trial-/Offline-Zugang.
+        if (!licenseGate.Allowed && LicenseService.IsCompanyGoneStatus(licenseGate.Status))
+        {
+            var trashWindow = new LicenseWindow(licenseGate.Message);
+            if (trashWindow.ShowDialog() != true)
+            {
+                Shutdown();
+                return;
+            }
+            licenseGate = await LicenseService.EvaluateStartupAsync();
+            if (!licenseGate.Allowed)
+            {
+                MessageBox.Show(
+                    licenseGate.Message,
+                    "SolutionCompakt – kein Zugang",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Stop);
+                Shutdown();
+                return;
+            }
+        }
+
         if (!licenseGate.Allowed && (CentralModeService.IsEnabled || (AuthenticationService.HasUsers() && !FirebaseCompanyClient.Enabled)))
         {
             var licenseWindow = new LicenseWindow(licenseGate.Message);
@@ -104,12 +128,12 @@ public partial class App : Application
             licenseGate = await LicenseService.EvaluateStartupAsync();
             if (!licenseGate.Allowed)
             {
-                var suspended = string.Equals(licenseGate.Status, "suspended", StringComparison.OrdinalIgnoreCase);
+                var blocking = LicenseService.IsBlockingStatus(licenseGate.Status);
                 MessageBox.Show(
-                    suspended ? LicenseService.SuspendedMessage : licenseGate.Message,
-                    suspended ? "SolutionCompakt – Installation gesperrt" : "SolutionCompakt – Registrierung erforderlich",
+                    blocking ? LicenseService.BlockingMessage(licenseGate.Status, licenseGate.PurgeAfterUtc) : licenseGate.Message,
+                    blocking ? "SolutionCompakt – kein Zugang" : "SolutionCompakt – Registrierung erforderlich",
                     MessageBoxButton.OK,
-                    suspended ? MessageBoxImage.Stop : MessageBoxImage.Warning);
+                    blocking ? MessageBoxImage.Stop : MessageBoxImage.Warning);
                 Shutdown();
                 return;
             }

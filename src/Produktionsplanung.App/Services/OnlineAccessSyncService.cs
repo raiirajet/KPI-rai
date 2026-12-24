@@ -164,7 +164,14 @@ public static class OnlineAccessSyncService
             var message = await ReadMessageAsync(response, cancellationToken).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
+            {
+                // V15: Papierkorb/gelöscht auch hier cachen (kein weiterer Zugang).
+                if (message?.Contains("Papierkorb", StringComparison.OrdinalIgnoreCase) == true)
+                    LicenseService.CacheCompanyBlock(LicenseService.StatusTrashed, null);
+                else if (message?.Contains("endgültig gelöscht", StringComparison.OrdinalIgnoreCase) == true)
+                    LicenseService.CacheCompanyBlock(LicenseService.StatusDeleted, null);
                 return Finish(false, message ?? "Online-Zugang konnte nicht synchronisiert werden.", users.Count);
+            }
 
             return Finish(
                 true,
@@ -173,7 +180,7 @@ public static class OnlineAccessSyncService
         }
         catch (Exception ex)
         {
-            return Finish(false, "Online-Zugang konnte nicht synchronisiert werden. " + ex.Message, 0);
+            return Finish(false, "Online-Zugang konnte nicht synchronisiert werden. " + FriendlyError.Describe(ex), 0);
         }
         finally
         {

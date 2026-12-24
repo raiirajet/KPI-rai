@@ -8,15 +8,16 @@
     <Grid Margin="34">
         <StackPanel VerticalAlignment="Center">
             <views:BrandLogo HorizontalAlignment="Center" Margin="0,0,0,18"/>
-            <TextBlock Text="Testphase beendet" FontSize="21" FontWeight="SemiBold"
+            <TextBlock x:Name="HeadingBlock" Text="Testphase beendet" FontSize="21" FontWeight="SemiBold"
                        Foreground="{StaticResource TextBrush}" Margin="0,0,0,6"/>
-            <TextBlock Text="Nach 7 Testtagen muss SolutionCompakt online registriert und vom Anbieter freigeschaltet werden. Danach wird die Freigabe bei jedem Programmstart online geprüft."
+            <TextBlock x:Name="DescriptionBlock" Text="Nach 7 Testtagen muss SolutionCompakt online registriert und vom Anbieter freigeschaltet werden. Danach wird die Freigabe bei jedem Programmstart online geprüft."
                        Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,20"/>
 
             <Border Background="{StaticResource PrimarySoftBrush}" CornerRadius="10" Padding="12" Margin="0,0,0,18">
                 <TextBlock x:Name="CurrentStatusBlock" TextWrapping="Wrap" Foreground="{StaticResource PrimaryDarkBrush}"/>
             </Border>
 
+            <StackPanel x:Name="RegistrationPanel">
             <TextBlock Text="Firma" FontWeight="SemiBold" Margin="0,0,0,5"/>
             <TextBox x:Name="CompanyNameBox" Height="38" Margin="0,0,0,14"/>
 
@@ -24,6 +25,19 @@
             <TextBox x:Name="EmailBox" Height="38" Margin="0,0,0,6"/>
             <TextBlock Text="Diese Adresse wird der Registrierungsanfrage zugeordnet."
                        Foreground="{StaticResource MutedTextBrush}" FontSize="12" Margin="0,0,0,16"/>
+            </StackPanel>
+
+            <Border x:Name="TrashPanel" Visibility="Collapsed" Background="{StaticResource PrimarySoftBrush}"
+                    CornerRadius="10" Padding="12" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock x:Name="TrashTextBlock" TextWrapping="Wrap" MinHeight="44"
+                               Foreground="{StaticResource PrimaryDarkBrush}" Margin="0,0,0,10"/>
+                    <Button x:Name="ArchiveButton" Content="Lokale Daten exportieren/archivieren" Height="40" MinHeight="40"
+                            Click="Archive_Click" Style="{StaticResource ActionButtonStyle}"/>
+                    <Button x:Name="RemoveLocalButton" Content="Lokale Daten dieser Firma entfernen" Height="40" MinHeight="40" Margin="0,8,0,0"
+                            Click="RemoveLocal_Click" Style="{StaticResource ActionButtonStyle}"/>
+                </StackPanel>
+            </Border>
 
             <TextBlock x:Name="StatusBlock" TextWrapping="Wrap" MinHeight="44"
                        Foreground="{StaticResource WarningBrush}" Margin="0,0,0,12"/>

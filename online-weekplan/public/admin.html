@@ -14,8 +14,9 @@
     button{min-height:40px;border:1px solid var(--border-strong);border-radius:10px;padding:8px 13px;background:#fff;color:var(--text);font-weight:650;cursor:pointer;transition:background-color .16s ease,border-color .16s ease,color .16s ease}button:hover{background:#f1f6fc;border-color:#9fb3c6}button.primary{background:var(--primary);color:#fff;border-color:var(--primary)}button.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}button.danger{color:var(--danger);border-color:#f1b6b0;background:#fff}button.danger:hover{background:#fef2f2;border-color:#e7a39d}button:disabled{opacity:.48;cursor:default;background:var(--soft)}button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
     .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.status{min-height:22px;margin-top:12px;color:var(--danger)}
     table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #e8eef5;vertical-align:top}th{font-size:11px;text-transform:uppercase;letter-spacing:.035em;color:#475569;background:#f8fafc;font-weight:700}
-    tbody tr:hover{background:#f8fbff}.pill{display:inline-block;padding:3px 8px;border-radius:999px;background:#eef2f6;font-size:11px;font-weight:700}.pill.active{background:#ecfdf3;color:#166534}.pill.pending{background:#fff7ed;color:#92400e}.pill.suspended,.pill.expired{background:#fef2f2;color:#991b1b}
+    tbody tr:hover{background:#f8fbff}.pill{display:inline-block;padding:3px 8px;border-radius:999px;background:#eef2f6;font-size:11px;font-weight:700}.pill.active{background:#ecfdf3;color:#166534}.pill.pending{background:#fff7ed;color:#92400e}.pill.suspended,.pill.expired{background:#fef2f2;color:#991b1b}.pill.trashed{background:#fef2f2;color:#991b1b}
     .custom{width:76px!important;padding:8px!important}.muted{color:var(--muted);font-size:12px}.toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:14px;flex-wrap:wrap}.recovery-code{display:inline-block;margin-top:7px;padding:6px 8px;border-radius:8px;background:var(--soft);border:1px solid var(--border);font-family:Consolas,monospace;font-weight:700;letter-spacing:.03em}.support-note{max-width:220px;overflow-wrap:anywhere}
+    .tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}.tab{border-radius:999px}.tab.active{background:var(--primary);color:#fff;border-color:var(--primary)}
     .user-panel{background:var(--soft);border:1px solid var(--border);border-radius:10px;padding:14px}
     .user-table{margin-top:10px;background:#fff;border:1px solid var(--border);border-radius:8px}
     .temp-password-box{margin:10px 0;padding:12px;border:1px solid #f1c27d;background:#fff7ed;border-radius:10px}
@@ -70,15 +71,27 @@
       <div class="actions"><span id="adminEmail" class="muted"></span><button id="logoutButton">Abmelden</button></div>
     </div>
     <div class="card">
+      <div class="tabs" role="tablist" aria-label="Firmen oder Papierkorb">
+        <button id="tabCompanies" class="tab active" role="tab" aria-selected="true">Firmen</button>
+        <button id="tabTrash" class="tab" role="tab" aria-selected="false">Papierkorb (0)</button>
+      </div>
       <div class="toolbar">
-        <div><strong id="countLabel">0 Registrierungen</strong><div class="muted">+Tage verlängert ab dem späteren Datum von heute oder bestehender Laufzeit.</div></div>
+        <div><strong id="countLabel">0 Registrierungen</strong><div id="countHint" class="muted">+Tage verlängert ab dem späteren Datum von heute oder bestehender Laufzeit.</div></div>
         <button id="reloadButton">Aktualisieren</button>
       </div>
       <div id="adminStatus" class="status" aria-live="polite"></div>
-      <table>
-        <thead><tr><th>Firma / Kontakt</th><th>Status</th><th>Gültig bis</th><th>Installation</th><th>Support</th><th>Freischalten</th></tr></thead>
-        <tbody id="licenseRows"></tbody>
-      </table>
+      <div id="companiesPanel">
+        <table>
+          <thead><tr><th>Firma / Kontakt</th><th>Status</th><th>Gültig bis</th><th>Installation</th><th>Support</th><th>Freischalten</th></tr></thead>
+          <tbody id="licenseRows"></tbody>
+        </table>
+      </div>
+      <div id="trashPanel" class="hidden">
+        <table>
+          <thead><tr><th>Firma</th><th>Gelöscht am</th><th>Endgültig am</th><th>Resttage</th><th>Grund</th><th>Aktionen</th></tr></thead>
+          <tbody id="trashRows"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 </main>

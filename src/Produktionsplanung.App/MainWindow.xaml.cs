@@ -173,7 +173,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             ApplyRuntimeLicenseGate(new(false, false, 0, "unknown", null,
-                "Lizenzprüfung vorübergehend nicht möglich. " + ex.Message));
+                "Lizenzprüfung vorübergehend nicht möglich. " + FriendlyError.Describe(ex)));
         }
         finally { licenseCheckRunning = false; }
     }
@@ -222,9 +222,9 @@ public partial class MainWindow : Window
             var active = string.Equals(settings.LicenseStatus, "active", StringComparison.OrdinalIgnoreCase) &&
                          settings.LicenseValidUntilUtc is { } validUntil &&
                          validUntil > now;
-            var suspended = string.Equals(settings.LicenseStatus, "suspended", StringComparison.OrdinalIgnoreCase);
+            var blocking = LicenseService.IsBlockingStatus(settings.LicenseStatus);
             var trialEnd = settings.TrialStartedAtUtc?.AddDays(LicenseService.TrialDays);
-            isTrial = !active && !suspended && trialEnd is { } end && end > now;
+            isTrial = !active && !blocking && trialEnd is { } end && end > now;
         }
 
         LicenseModeBadge.Visibility = isTrial ? Visibility.Visible : Visibility.Collapsed;

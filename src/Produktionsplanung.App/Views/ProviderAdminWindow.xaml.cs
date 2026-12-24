@@ -52,7 +52,7 @@ public partial class ProviderAdminWindow : Window
         }
         catch (Exception ex)
         {
-            LoginStatus.Text = ex.Message;
+            LoginStatus.Text = FriendlyError.Describe(ex);
         }
         finally
         {
@@ -87,7 +87,7 @@ public partial class ProviderAdminWindow : Window
         }
         catch (Exception ex)
         {
-            AdminStatus.Text = ex.Message;
+            AdminStatus.Text = FriendlyError.Describe(ex);
             if (!ProviderAdminService.IsSignedIn)
                 ShowLogin();
         }
@@ -157,7 +157,7 @@ public partial class ProviderAdminWindow : Window
         }
         catch (Exception ex)
         {
-            AdminStatus.Text = ex.Message;
+            AdminStatus.Text = FriendlyError.Describe(ex);
             SetAdminBusy(false);
         }
     }
@@ -197,7 +197,7 @@ public partial class ProviderAdminWindow : Window
         }
         catch (Exception ex)
         {
-            AdminStatus.Text = ex.Message;
+            AdminStatus.Text = FriendlyError.Describe(ex);
             SetAdminBusy(false);
         }
     }
@@ -226,7 +226,7 @@ public partial class ProviderAdminWindow : Window
         }
         catch (Exception ex)
         {
-            AdminStatus.Text = ex.Message;
+            AdminStatus.Text = FriendlyError.Describe(ex);
             SetAdminBusy(false);
         }
     }
@@ -256,7 +256,7 @@ public partial class ProviderAdminWindow : Window
         }
         catch (Exception ex)
         {
-            CompanyUserStatus.Text = ex.Message;
+            CompanyUserStatus.Text = FriendlyError.Describe(ex);
             if (!ProviderAdminService.IsSignedIn)
                 ShowLogin();
         }
@@ -310,7 +310,7 @@ public partial class ProviderAdminWindow : Window
         }
         catch (Exception ex)
         {
-            CompanyUserStatus.Text = ex.Message;
+            CompanyUserStatus.Text = FriendlyError.Describe(ex);
             SetAdminBusy(false);
         }
     }

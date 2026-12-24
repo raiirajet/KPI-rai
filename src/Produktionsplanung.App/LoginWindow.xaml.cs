@@ -22,6 +22,9 @@ public partial class LoginWindow : Window
         ApplyLoginMode(preferQuickAccess: _hasUsers);
         CloudCompanyCodeBox.Text = AppSettingsService.Load().CompanyCode;
         RefreshCompanyCodeDisplay();
+        var cachedSettings = AppSettingsService.Load();
+        if (LicenseService.IsCompanyGoneStatus(cachedSettings.LicenseStatus))
+            ShowCompanyGonePanel(cachedSettings.LicenseStatus, cachedSettings.LicensePurgeAfterUtc);
         CloudLoginCheckBox.IsChecked = FirebaseCompanyClient.Enabled || !_hasUsers;
 
         Loaded += (_, _) =>
@@ -177,6 +180,29 @@ public partial class LoginWindow : Window
             : $"Verbunden mit {settings.CompanyName} · Firmen-Code: {settings.CompanyCode}";
     }
 
+    /// <summary>V15: Papierkorb/gelöscht verständlich anzeigen + lokale Daten anbieten.</summary>
+    private void ShowCompanyGonePanel(string status, DateTime? purgeAfterUtc)
+    {
+        var message = LicenseService.BlockingMessage(status, purgeAfterUtc);
+        TrashTextBlock.Text = message +
+            "\n\nSie können die lokalen Daten dieser Firma exportieren/archivieren oder – nur nach " +
+            "ausdrücklicher Bestätigung und mit Backup vorher – von diesem PC entfernen.";
+        TrashPanel.Visibility = Visibility.Visible;
+        SetStatus(message);
+    }
+
+    private void ArchiveLocal_Click(object sender, RoutedEventArgs e) =>
+        CompanyTrashActions.ArchiveWithMessage(this);
+
+    private void RemoveLocal_Click(object sender, RoutedEventArgs e)
+    {
+        if (CompanyTrashActions.RemoveWithConfirmation(this, AppSettingsService.Load().LicenseStatus))
+        {
+            DialogResult = false;
+            Close();
+        }
+    }
+
     private void CopyCompanyCode_Click(object sender, RoutedEventArgs e)
     {
         var code = AppSettingsService.Load().CompanyCode;
@@ -228,9 +254,20 @@ public partial class LoginWindow : Window
 
         if (_quickAccessMode)
         {
+            var cached = AppSettingsService.Load();
+            if (LicenseService.IsCompanyGoneStatus(cached.LicenseStatus))
+            { ShowCompanyGonePanel(cached.LicenseStatus, cached.LicensePurgeAfterUtc); return; }
             if (FirebaseCompanyClient.Enabled && AppPaths.CloudDatabaseOverride is null) { ApplyLoginMode(false); SetStatus("Die Firmenarbeitskopie muss neu geladen werden. Bitte mit dem Passwort anmelden."); return; }
             if (FirebaseCompanyClient.Enabled && !await FirebaseCompanyClient.ValidateCachedAsync())
-            { ApplyLoginMode(preferQuickAccess: false); SetStatus("Bitte erneut mit dem Firmenkonto anmelden."); return; }
+            {
+                ApplyLoginMode(preferQuickAccess: false);
+                var afterCheck = AppSettingsService.Load();
+                if (LicenseService.IsCompanyGoneStatus(afterCheck.LicenseStatus))
+                    ShowCompanyGonePanel(afterCheck.LicenseStatus, afterCheck.LicensePurgeAfterUtc);
+                else
+                    SetStatus("Bitte erneut mit dem Firmenkonto anmelden.");
+                return;
+            }
             if (FirebaseCompanyClient.Profile?.MustChangePassword == true ||
                 QuickAccessService.GetRememberedUser()?.MustChangePassword == true)
             {
@@ -280,7 +317,14 @@ public partial class LoginWindow : Window
         }
 
         var localLicense = await LicenseService.EvaluateStartupAsync();
-        if (!localLicense.Allowed) { SetStatus(localLicense.Message); return; }
+        if (!localLicense.Allowed)
+        {
+            if (LicenseService.IsCompanyGoneStatus(localLicense.Status))
+                ShowCompanyGonePanel(localLicense.Status, localLicense.PurgeAfterUtc);
+            else
+                SetStatus(localLicense.Message);
+            return;
+        }
         if (!_registrationMode && !_hasUsers)
         {
             SetStatus("Auf dieser Installation ist noch kein Benutzerkonto vorhanden. Bitte zuerst „Registrieren“ wählen.");
@@ -504,7 +548,24 @@ public partial class LoginWindow : Window
             }
             SetStatus("Keine Verbindung zu Firebase. Die erste Firmenanmeldung benötigt Internet; später ist Offline-Arbeit bis zu 24 Stunden nach der letzten Prüfung möglich.");
         }
-        catch (Exception ex) { FirebaseCompanyClient.Profile = previousProfile; SetStatus(ex.Message); }
+        catch (Exception ex)
+        {
+            FirebaseCompanyClient.Profile = previousProfile;
+            // V15: 403 company_trashed/company_deleted (korrektes Passwort,
+            // Firma im Papierkorb/gelöscht) verständlich anzeigen, nicht
+            // generisch „ungültig“, und lokale Daten anbieten.
+            if (LicenseService.TryGetCompanyBlock(ex, out var blockStatus, out var purgeAfterUtc))
+            {
+                LicenseService.CacheCompanyBlock(blockStatus, purgeAfterUtc);
+                PasswordBox.Clear();
+                ShowCompanyGonePanel(blockStatus, purgeAfterUtc);
+            }
+            else
+            {
+                // Nie rohe (englische) Exception-Texte anzeigen.
+                SetStatus(FriendlyError.Describe(ex));
+            }
+        }
         finally { FirebaseCompanySync.Changed -= Progress; SubmitButton.IsEnabled = true; }
     }
 
@@ -522,7 +583,7 @@ public partial class LoginWindow : Window
         }
         catch (Exception ex)
         {
-            SetStatus(ex.Message);
+            SetStatus(FriendlyError.Describe(ex));
         }
         finally
         {

@@ -86,6 +86,7 @@ function harness() {
     if (name === 'crypto') return crypto;
     if (name === './snapshot-store') return require('../online-weekplan/functions/snapshot-store');
     if (name === './password-reset') return require('../online-weekplan/functions/password-reset');
+    if (name === './company-trash') return require('../online-weekplan/functions/company-trash');
     throw new Error(name);
   } });
   vm.runInContext(fs.readFileSync('online-weekplan/functions/index.js', 'utf8'), context);

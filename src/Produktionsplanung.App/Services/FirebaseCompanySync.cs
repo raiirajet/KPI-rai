@@ -45,7 +45,7 @@ public static class FirebaseCompanySync
             if(FirebaseCloudStorage.Metadata(db,"dataSetId")==profile.DataSetId)
             {
                 ApplyUsers(db,profile.Users,profile,password);AppPaths.CloudDatabaseOverride=destination;
-                AppSettingsService.Update(s=>{s.FirebaseCompanyEnabled=true;s.CompanyId=profile.CompanyId;s.CompanyCode=profile.CompanyCode;s.CompanyName=profile.CompanyName;s.SiteName=profile.SiteName;s.CompanyRegistrationMode="firebase";s.LicenseStatus="active";s.LicenseValidUntilUtc=profile.LicenseValidUntilUtc;});
+                AppSettingsService.Update(s=>{s.FirebaseCompanyEnabled=true;s.CompanyId=profile.CompanyId;s.CompanyCode=profile.CompanyCode;s.CompanyName=profile.CompanyName;s.SiteName=profile.SiteName;s.CompanyRegistrationMode="firebase";s.LicenseStatus="active";s.LicenseValidUntilUtc=profile.LicenseValidUntilUtc;s.LicensePurgeAfterUtc=null;});
                 SessionService.SignIn(db.UserAccounts.AsNoTracking().Single(u=>u.Id==profile.SourceUserId));FirebaseCompanyClient.PersistSession();return;
             }
             if(Convert.ToInt32(FirebaseCloudStorage.Sql(db,"SELECT COUNT(*) FROM CloudOutbox"))>0)throw new InvalidOperationException("Ein neuer Firmenstand ist verfügbar, aber lokale Änderungen sind noch ausstehend. Bitte diese zuerst klären.");
@@ -97,7 +97,7 @@ public static class FirebaseCompanySync
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             if(File.Exists(destination))File.Copy(destination,destination+".before-download",true);
             File.Move(temporary,destination,true);AppPaths.CloudDatabaseOverride=destination;
-            AppSettingsService.Update(s=> { s.FirebaseCompanyEnabled=true;s.CompanyId=profile.CompanyId;s.CompanyCode=profile.CompanyCode;s.CompanyName=profile.CompanyName;s.SiteName=profile.SiteName;s.CompanyRegistrationMode="firebase";s.LicenseStatus="active";s.LicenseValidUntilUtc=profile.LicenseValidUntilUtc; });
+            AppSettingsService.Update(s=> { s.FirebaseCompanyEnabled=true;s.CompanyId=profile.CompanyId;s.CompanyCode=profile.CompanyCode;s.CompanyName=profile.CompanyName;s.SiteName=profile.SiteName;s.CompanyRegistrationMode="firebase";s.LicenseStatus="active";s.LicenseValidUntilUtc=profile.LicenseValidUntilUtc;s.LicensePurgeAfterUtc=null; });
             FirebaseCompanyClient.PersistSession();
             using var loginDb=new AppDbContext();SessionService.SignIn(loginDb.UserAccounts.Single(u=>u.Id==profile.SourceUserId));Status="Firmenkonto synchronisiert";
             if (System.Windows.Application.Current?.MainWindow is Produktionsplanung.App.MainWindow { IsLoaded: true } main)
@@ -126,7 +126,7 @@ public static class FirebaseCompanySync
     {
         if(!FirebaseCompanyClient.Enabled||worker is not null)return;
         worker=new();var token=worker.Token;
-        _=Task.Run(async()=> { while(!token.IsCancellationRequested) { try { await SynchronizeAsync(token); } catch(OperationCanceledException)when(token.IsCancellationRequested){break;} catch(Exception ex){Status=ex.Message;Changed?.Invoke();} try {await Task.Delay(TimeSpan.FromSeconds(15),token);}catch(OperationCanceledException){break;} } });
+        _=Task.Run(async()=> { while(!token.IsCancellationRequested) { try { await SynchronizeAsync(token); } catch(OperationCanceledException)when(token.IsCancellationRequested){break;} catch(Exception ex){Status=FriendlyError.Describe(ex);Changed?.Invoke();} try {await Task.Delay(TimeSpan.FromSeconds(15),token);}catch(OperationCanceledException){break;} } });
     }
     public static async Task PauseAsync() { Stop(); await Gate.WaitAsync().ConfigureAwait(false); Gate.Release(); }
     public static void Stop() { worker?.Cancel();worker?.Dispose();worker=null; }
@@ -211,14 +211,24 @@ public static class FirebaseCompanySync
             }while(page.HasMore);
             var settings=AppSettingsService.Load();
             if(settings.CompanyName!=profile.CompanyName||settings.SiteName!=profile.SiteName||settings.LicenseValidUntilUtc!=profile.LicenseValidUntilUtc||settings.LicenseStatus!="active")
-                AppSettingsService.Update(s=>{s.CompanyName=profile.CompanyName;s.SiteName=profile.SiteName;s.LicenseStatus="active";s.LicenseValidUntilUtc=profile.LicenseValidUntilUtc;});
+                AppSettingsService.Update(s=>{s.CompanyName=profile.CompanyName;s.SiteName=profile.SiteName;s.LicenseStatus="active";s.LicenseValidUntilUtc=profile.LicenseValidUntilUtc;s.LicensePurgeAfterUtc=null;s.LicensePurgeAfterUtc=null;});
             profile.LastVerifiedAtUtc=DateTime.UtcNow;FirebaseCompanyClient.PersistSession();
             var remaining=Convert.ToInt32(FirebaseCloudStorage.Sql(db,"SELECT COUNT(*) FROM CloudOutbox"));var unresolved=FirebaseCloudStorage.Query(db,"SELECT LastError FROM CloudOutbox WHERE NextRetryAtUtc='9999-12-31' ORDER BY Id LIMIT 1");
             Status=unresolved.Count>0?"Konflikt · "+unresolved[0][0]:remaining>0?$"{remaining} Änderungspakete ausstehend":"Firmenkonto synchronisiert · "+DateTime.Now.ToString("HH:mm");Changed?.Invoke();
         }
         catch(FirebaseCloudException ex)when(ex.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            profile.LastVerifiedAtUtc=DateTime.MinValue;FirebaseCompanyClient.PersistSession();AccessRevoked?.Invoke();Status="Firmenkonto gesperrt oder Anmeldung abgelaufen";Changed?.Invoke();throw;
+            profile.LastVerifiedAtUtc=DateTime.MinValue;FirebaseCompanyClient.PersistSession();AccessRevoked?.Invoke();
+            // V15: Papierkorb/gelöscht verständlich durchreichen statt generisch,
+            // Status cachen (kein Offline-/Trial-Fallback mehr).
+            if (LicenseService.TryGetCompanyBlock(ex, out var blockStatus, out var purgeAfterUtc))
+            {
+                LicenseService.CacheCompanyBlock(blockStatus, purgeAfterUtc);
+                Status=LicenseService.BlockingMessage(blockStatus, purgeAfterUtc);
+                Changed?.Invoke();
+                throw new FirebaseCloudException(ex.Status, Status, ex.Details, ex.Code, blockStatus, purgeAfterUtc);
+            }
+            Status="Firmenkonto gesperrt oder Anmeldung abgelaufen";Changed?.Invoke();throw;
         }
         finally { Gate.Release(); }
     }

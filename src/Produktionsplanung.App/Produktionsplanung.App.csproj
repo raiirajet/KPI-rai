@@ -40,5 +40,11 @@
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../SolutionCompakt.Data/SolutionCompakt.Data.csproj" /></ItemGroup>
-  <ItemGroup><Content Include="../../shared/cloud-schema.json" Link="cloud-schema.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  <!-- Cloud-Schema zusätzlich einbetten: Die Portable-EXE muss auch ohne
+       cloud-schema.json daneben starten (V15-Fix). Die Datei wird weiterhin
+       mitkopiert, ist aber nicht mehr Voraussetzung. -->
+  <ItemGroup>
+    <Content Include="../../shared/cloud-schema.json" Link="cloud-schema.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../../shared/cloud-schema.json" Link="cloud-schema.json" LogicalName="Produktionsplanung.App.cloud-schema.json" />
+  </ItemGroup>
 </Project>

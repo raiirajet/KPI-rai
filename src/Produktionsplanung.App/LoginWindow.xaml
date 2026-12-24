@@ -166,6 +166,19 @@
                                MinHeight="22"
                                Margin="0,0,0,10"
                                AutomationProperties.LiveSetting="Polite" />
+                    <Border x:Name="TrashPanel" Visibility="Collapsed"
+                            Background="{StaticResource PrimarySoftBrush}"
+                            BorderBrush="{StaticResource InfoBorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock x:Name="TrashTextBlock" TextWrapping="Wrap" MinHeight="44"
+                                       Foreground="{StaticResource PrimaryDarkBrush}" Margin="0,0,0,10" />
+                            <Button Content="Lokale Daten exportieren/archivieren" MinHeight="40"
+                                    Click="ArchiveLocal_Click" Style="{StaticResource ActionButtonStyle}" />
+                            <Button Content="Lokale Daten dieser Firma entfernen" MinHeight="40" Margin="0,8,0,0"
+                                    Click="RemoveLocal_Click" Style="{StaticResource ActionButtonStyle}" />
+                        </StackPanel>
+                    </Border>
                     <Button x:Name="SubmitButton"
                             Content="Anmelden"
                             Click="Submit_Click"

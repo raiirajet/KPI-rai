@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Produktionsplanung.App.Data;
 
@@ -172,6 +173,145 @@ public static class CompanyIdentityService
         AuditService.Log("Firma verbunden", "Company", newCompanyId,
             $"Installation von {current.CompanyName} ({current.CompanyCode}) mit {newCompanyName} ({NormalizeCode(newCompanyCode)}) verbunden; lokales Backup: {backupPath}");
         return backupPath;
+    }
+
+    /// <summary>
+    /// V15: Lokale Daten der (im Papierkorb befindlichen/gelöschten) Firma
+    /// exportieren/archivieren, ohne etwas zu löschen. Wiederverwendet das
+    /// bestehende Backup (.kpibackup der lokalen Datenbank) und legt zusätzlich
+    /// Einstellungen und – falls vorhanden – die Cloud-Arbeitskopie dieser
+    /// Firma in einen Archivordner. Gibt den Archivordner zurück.
+    /// </summary>
+    public static string ArchiveLocalCompanyData(string reason)
+    {
+        if (CentralModeService.IsEnabled)
+            throw new InvalidOperationException(
+                "Im zentralen Mehrbenutzerbetrieb liegen die Daten in PostgreSQL. " +
+                "Ein lokales Archiv ist hier nicht möglich; bitte den Administrator kontaktieren.");
+        var current = AppSettingsService.Load();
+        var previousOverride = AppPaths.CloudDatabaseOverride;
+        string backupPath;
+        try
+        {
+            // Backup muss die lokale Datenbank sichern, nicht den Cloud-Cache.
+            AppPaths.CloudDatabaseOverride = null;
+            backupPath = File.Exists(AppPaths.LocalDatabasePath)
+                ? BackupService.CreateAutomaticBackup(current)
+                : "keine lokale Datenbank vorhanden";
+        }
+        finally
+        {
+            AppPaths.CloudDatabaseOverride = previousOverride;
+        }
+
+        var code = NormalizeCode(current.CompanyCode);
+        var archiveDirectory = Path.Combine(AppPaths.BackupsDirectory,
+            $"Archiv-{(code.Length == 0 ? "Firma" : code)}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        Directory.CreateDirectory(archiveDirectory);
+        if (File.Exists(AppPaths.SettingsPath))
+            File.Copy(AppPaths.SettingsPath, Path.Combine(archiveDirectory, "settings.json"), overwrite: true);
+
+        var cloudCache = CloudCacheDirectory(current.CompanyId);
+        if (cloudCache is not null && Directory.Exists(cloudCache))
+            CopyDirectory(cloudCache, Path.Combine(archiveDirectory, "Cloud-Arbeitskopie"));
+
+        File.WriteAllText(Path.Combine(archiveDirectory, "README.txt"),
+            $"Archiv der lokalen Firmendaten ({reason}).\n" +
+            $"Firma: {current.CompanyName} ({current.CompanyCode}), ID {current.CompanyId}\n" +
+            $"Lizenzstatus: {current.LicenseStatus}\n" +
+            $"Backup der lokalen Datenbank: {backupPath}\n" +
+            "Es wurde nichts gelöscht. Das Backup (.kpibackup) kann später über die " +
+            "Backup-Wiederherstellung eingelesen werden, solange die Installation " +
+            "wieder zu dieser Firma gehört.\n");
+        return archiveDirectory;
+    }
+
+    /// <summary>
+    /// V15: Lokale Daten dieser Firma entfernen und die Installation
+    /// zurücksetzen. Nur nach ausdrücklicher Bestätigung in der Oberfläche
+    /// aufrufen. Ein Archiv/Backup wird hier erzwungen: Schlägt das Archiv
+    /// fehl, wird nichts gelöscht. Das Archiv selbst bleibt erhalten.
+    /// Danach ist ein Neustart nötig (Benutzerliste/Sitzung sind veraltet).
+    /// </summary>
+    public static string RemoveLocalCompanyData()
+    {
+        if (CentralModeService.IsEnabled)
+            throw new InvalidOperationException(
+                "Im zentralen Mehrbenutzerbetrieb liegen die Daten in PostgreSQL und " +
+                "können hier nicht lokal entfernt werden. Bitte den Administrator kontaktieren.");
+        var current = AppSettingsService.Load();
+        // Backup/Archiv erzwingen – bei Fehler bricht alles ab, nichts wird gelöscht.
+        var archiveDirectory = ArchiveLocalCompanyData("vor dem Entfernen der lokalen Firmendaten");
+
+        SessionService.SignOut();
+        QuickAccessService.Clear();
+        FirebaseCompanyClient.ClearSession();
+        SqliteConnection.ClearAllPools();
+
+        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+        {
+            var databaseFile = AppPaths.LocalDatabasePath + suffix;
+            if (File.Exists(databaseFile))
+                File.Delete(databaseFile);
+        }
+        var cloudCache = CloudCacheDirectory(current.CompanyId);
+        if (cloudCache is not null && Directory.Exists(cloudCache))
+            Directory.Delete(cloudCache, recursive: true);
+
+        // Installation zurücksetzen: Firmenidentität, Lizenz (inkl. Papierkorb-
+        // Cache) und firmenbezogene Einstellungen entfernen. Die Lizenz-
+        // Identität wird neu erzeugt, sonst würde der Server diese
+        // Installation weiterhin als gelöschte Firma führen.
+        AppSettingsService.Update(value =>
+        {
+            value.CompanyName = "SolutionCompakt";
+            value.CompanyId = string.Empty;
+            value.CompanyCode = string.Empty;
+            value.CompanyRegistrationMode = string.Empty;
+            value.CompanyRegisteredAtUtc = null;
+            value.SiteName = string.Empty;
+            value.CompanyLogoBase64 = string.Empty;
+            value.FirebaseCompanyEnabled = false;
+            value.OnlineWeekPublications.Clear();
+            value.PendingOnlineAccessSync = null;
+            value.LastOnlineAccessSyncAtUtc = null;
+            value.LastOnlineWeekPreparedAtUtc = null;
+            value.LastOnlineWeekPreparedId = string.Empty;
+            value.LicenseEmail = string.Empty;
+            value.LicenseStatus = string.Empty;
+            value.LicenseValidUntilUtc = null;
+            value.LicensePurgeAfterUtc = null;
+            value.LicenseLastCheckedAtUtc = null;
+            value.LicenseInstallationId = string.Empty;
+            value.LicenseSecret = string.Empty;
+            value.TrialStartedAtUtc = null;
+            value.RecoveryCodeHash = string.Empty;
+            value.RecoveryCodeSalt = string.Empty;
+            value.RecoveryCodeCreatedAtUtc = null;
+            value.RecoveryCodePendingSupportSync = string.Empty;
+            value.RecoveryCodeLastSupportSyncAtUtc = null;
+            value.UserUiPreferences.Clear();
+        });
+        return archiveDirectory;
+    }
+
+    private static string? CloudCacheDirectory(string? companyId)
+    {
+        var id = (companyId ?? string.Empty).Trim();
+        // Nur ein einfacher Ordnername, nie ein Pfad aus den Einstellungen.
+        if (id.Length == 0 || id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            id.Contains('/') || id.Contains('\\'))
+            return null;
+        return Path.Combine(AppPaths.DataDirectory, "Cloud", id);
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.GetFiles(source))
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+        foreach (var directory in Directory.GetDirectories(source))
+            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
     }
 
     public static bool IsRegistered()

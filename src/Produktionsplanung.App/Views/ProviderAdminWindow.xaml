@@ -52,7 +52,7 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Firma" Binding="{Binding CompanyName}" Width="2*" />
                     <DataGridTextColumn Header="Kontakt" Binding="{Binding ContactEmail}" Width="1.7*" />
-                    <DataGridTextColumn Header="Status" Binding="{Binding EffectiveStatus}" Width="100" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="170" />
                     <DataGridTextColumn Header="Gültig bis" Binding="{Binding ValidUntilText}" Width="150" />
                     <DataGridTextColumn Header="Version" Binding="{Binding LastAppVersion}" Width="90" />
                     <DataGridTextColumn Header="Letzte Prüfung" Binding="{Binding LastCheckedText}" Width="150" />

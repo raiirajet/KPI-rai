@@ -25,9 +25,103 @@ internal sealed record CloudLocalIdentity(string Kind,string LocalKey,string Glo
 
 public static class FirebaseCloudStorage
 {
-    private static readonly JsonObject Schema = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"cloud-schema.json")))!.AsObject();
+    // V15-Fix (1.0.24): Das Cloud-Schema darf NIE im statischen Initialisierer
+    // aus einer Datei neben der EXE gelesen werden. Fehlt cloud-schema.json
+    // (Portable-EXE allein kopiert/gestartet, Single-File), warf sonst jeder
+    // erste Zugriff eine englische TypeInitializationException in der UI.
+    // Jetzt: lazy laden, Reihenfolge Datei (falls vorhanden und gültig) ->
+    // eingebettete Ressource (EmbeddedResource in der csproj). Der Typ selbst
+    // bleibt auch bei kaputtem Schema benutzbar (EnsureTables/Sql/Query).
+    internal const string EmbeddedSchemaResourceName = "Produktionsplanung.App.cloud-schema.json";
+    private static readonly object SchemaGate = new();
+    private static JsonObject? schemaCache;
+    internal static string? LoadedSchemaSource { get; private set; }
+
+    private static JsonObject Schema => LoadSchema();
+
     [ThreadStatic] internal static bool ApplyingRemote;
     public static IReadOnlyCollection<string> SupportedKinds => Schema.Select(x=>x.Key).ToArray();
+
+    private static JsonObject LoadSchema()
+    {
+        lock (SchemaGate)
+        {
+            if (schemaCache is not null)
+                return schemaCache;
+            var filePath = Path.Combine(AppContext.BaseDirectory, "cloud-schema.json");
+            schemaCache = LoadSchemaFrom(filePath, OpenEmbeddedSchema, out var source);
+            LoadedSchemaSource = source;
+            return schemaCache;
+        }
+    }
+
+    private static Stream? OpenEmbeddedSchema() =>
+        typeof(FirebaseCloudStorage).Assembly.GetManifestResourceStream(EmbeddedSchemaResourceName);
+
+    /// <summary>
+    /// Lädt das Cloud-Schema fehlertolerant: gültige Datei neben der EXE,
+    /// sonst die eingebettete Ressource. Wirft nur, wenn beides fehlt/kaputt
+    /// ist – dann mit deutscher Meldung statt TypeInitializationException.
+    /// </summary>
+    internal static JsonObject LoadSchemaFrom(string? schemaFilePath, Func<Stream?> openEmbeddedResource, out string source)
+    {
+        Exception? fileError = null;
+        if (!string.IsNullOrWhiteSpace(schemaFilePath) && File.Exists(schemaFilePath))
+        {
+            try
+            {
+                var fromFile = ParseAndValidateSchema(File.ReadAllText(schemaFilePath));
+                source = "Datei";
+                return fromFile;
+            }
+            catch (Exception ex)
+            {
+                // Ungültige/alte Datei darf den Start nicht verhindern.
+                fileError = ex;
+                FriendlyError.Log("cloud-schema.json neben der EXE ist ungültig; eingebettetes Schema wird verwendet", ex);
+            }
+        }
+
+        try
+        {
+            using var stream = openEmbeddedResource()
+                ?? throw new InvalidOperationException("Eingebettete Schema-Ressource fehlt.");
+            using var reader = new StreamReader(stream);
+            var embedded = ParseAndValidateSchema(reader.ReadToEnd());
+            source = "Eingebettet";
+            return embedded;
+        }
+        catch (Exception ex)
+        {
+            source = "Fehler";
+            FriendlyError.Log("Cloud-Schema konnte weder aus Datei noch aus eingebetteter Ressource geladen werden", ex);
+            throw new InvalidOperationException(
+                "Die Cloud-Datenstruktur von SolutionCompakt konnte nicht geladen werden. " +
+                "Bitte SolutionCompakt vollständig neu herunterladen bzw. installieren " +
+                "(nicht nur die einzelne EXE-Datei kopieren) oder den Administrator kontaktieren.",
+                fileError is null ? ex : new AggregateException(fileError, ex));
+        }
+    }
+
+    internal static JsonObject ParseAndValidateSchema(string json)
+    {
+        var schema = JsonNode.Parse(json)?.AsObject()
+            ?? throw new InvalidOperationException("Cloud-Schema ist leer.");
+        if (schema.Count == 0)
+            throw new InvalidOperationException("Cloud-Schema enthält keine Datensatzarten.");
+        foreach (var (kind, definition) in schema)
+        {
+            if (definition is not JsonObject definitionObject ||
+                definitionObject["fields"] is not JsonObject fields ||
+                fields.Count == 0)
+                throw new InvalidOperationException($"Cloud-Schema ist für „{kind}“ ungültig.");
+        }
+        // Kernarten müssen vorhanden sein, sonst ist es eine alte/fremde Datei.
+        foreach (var required in new[] { "Employee", "Workstation", "Shift", "PlanningAssignment" })
+            if (!schema.ContainsKey(required))
+                throw new InvalidOperationException($"Cloud-Schema enthält „{required}“ nicht (alte oder fremde Datei).");
+        return schema;
+    }
     internal static string KindLabel(string kind)=>kind switch
     {
         "Employee"=>"Mitarbeiter","Qualification"=>"Qualifikation","EmployeeQualification"=>"Mitarbeiterqualifikation","Workstation"=>"Arbeitsplatz","Shift"=>"Schicht","WorkstationShiftRule"=>"Schichtregel","Absence"=>"Abwesenheit","OperatingCalendarDay"=>"Betriebskalender","WorkTimeEntry"=>"Arbeitszeit","PlanningAssignment"=>"Planung","ArticleMaster"=>"Artikel","ProductionOrder"=>"Produktionsauftrag","ProductionRunSlot"=>"Produktionsschicht","ProductionActual"=>"Ist-Produktion","DowntimeEntry"=>"Stillstand","OperationDefinition"=>"Arbeitsgang","ManufacturingRouting"=>"Arbeitsplan","RoutingStep"=>"Arbeitsplanschritt","JobCard"=>"Chargenkarte","RecycleBinItem"=>"Papierkorb","ShiftHandover"=>"Schichtübergabe",_=>kind

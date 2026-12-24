@@ -77,6 +77,10 @@ public sealed class AppSettings
     public string LicenseEmail { get; set; } = string.Empty;
     public string LicenseStatus { get; set; } = string.Empty;
     public DateTime? LicenseValidUntilUtc { get; set; }
+    // V15: Firma im Papierkorb (LicenseStatus "trashed") – Zeitpunkt der
+    // frühesten endgültigen Löschung vom Server (purgeAfterUtc), lokal
+    // gecacht wie der gesperrte Status, damit auch offline kein Zugang geht.
+    public DateTime? LicensePurgeAfterUtc { get; set; }
     public DateTime? LicenseLastCheckedAtUtc { get; set; }
     public string LicenseRequestEndpoint { get; set; } = "https://europe-west1-solution-compact.cloudfunctions.net/licenseRequest";
     public string LicenseStatusEndpoint { get; set; } = "https://europe-west1-solution-compact.cloudfunctions.net/licenseStatus";

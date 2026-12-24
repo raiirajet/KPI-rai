@@ -38,10 +38,22 @@ internal sealed class FirebaseAuthTokens
     public string RefreshToken { get; set; } = "";
     public string ExpiresIn { get; set; } = "3600";
 }
-public sealed class FirebaseCloudException(HttpStatusCode status, string message, string? details = null) : Exception(message)
+public sealed class FirebaseCloudException(
+    HttpStatusCode status,
+    string message,
+    string? details = null,
+    string? code = null,
+    string? serverStatus = null,
+    DateTime? purgeAfterUtc = null) : Exception(message)
 {
     public HttpStatusCode Status { get; } = status;
     public string? Details { get; } = details;
+    /// <summary>Maschinenlesbarer Servercode, z. B. "company_trashed" (V15).</summary>
+    public string? Code { get; } = code;
+    /// <summary>Lizenzstatus vom Server, z. B. "trashed"/"deleted" (V15).</summary>
+    public string? ServerStatus { get; } = serverStatus;
+    /// <summary>Früheste endgültige Löschung bei Firma im Papierkorb (V15).</summary>
+    public DateTime? PurgeAfterUtc { get; } = purgeAfterUtc;
 }
 
 public static class FirebaseCompanyClient
@@ -55,7 +67,21 @@ public static class FirebaseCompanyClient
     public static bool Enabled => AppSettingsService.Load().FirebaseCompanyEnabled;
     private static string SessionPath => Path.Combine(AppPaths.ConfigDirectory, "firebase-company-session.bin");
     public static string CachePath(FirebaseCompanyProfile p) => Path.Combine(AppPaths.DataDirectory,"Cloud",p.CompanyId, $"{p.SourceUserId}-{p.Role}", "produktionsplanung.db");
-    public static bool OfflineAccessAllowed => Profile is { } p && DateTime.UtcNow < p.LicenseValidUntilUtc && DateTime.UtcNow < p.LastVerifiedAtUtc.AddHours(24);
+    public static bool OfflineAccessAllowed =>
+        // Gecachter Papierkorb-/Löschstatus sperrt auch den Offline-Zugang.
+        !LicenseService.IsBlockingStatus(AppSettingsService.Load().LicenseStatus) &&
+        Profile is { } p && DateTime.UtcNow < p.LicenseValidUntilUtc && DateTime.UtcNow < p.LastVerifiedAtUtc.AddHours(24);
+
+    /// <summary>Lokale Firmensitzung entfernen (z. B. nach Entfernen der lokalen Firmendaten).</summary>
+    public static void ClearSession()
+    {
+        lock (SessionFileGate)
+        {
+            Profile = null;
+            AppPaths.CloudDatabaseOverride = null;
+            try { if (File.Exists(SessionPath)) File.Delete(SessionPath); } catch { /* Anzeige bleibt massgeblich */ }
+        }
+    }
     public static void RestoreSession()
     {
         Profile = null;
@@ -107,7 +133,10 @@ public static class FirebaseCompanyClient
             joined.MustChangePassword = joined.MustChangePassword || loginMustChangePassword;
             joined.TemporaryPasswordExpiresAtUtc ??= loginTemporaryExpiresAtUtc;
             joined.IdToken=Profile.IdToken; joined.RefreshToken=Profile.RefreshToken; joined.TokenExpiresAtUtc=Profile.TokenExpiresAtUtc; joined.LastVerifiedAtUtc=DateTime.UtcNow;
-            Profile=joined; return joined;
+            Profile=joined;
+            // Erfolgreich angemeldet heisst: Firma ist (wieder) aktiv.
+            LicenseService.ClearCachedCompanyBlock();
+            return joined;
         }
         catch { Profile=previous; throw; }
     }
@@ -120,10 +149,20 @@ public static class FirebaseCompanyClient
             var settings=AppSettingsService.Load();
             var validated=await CallAsync<FirebaseCompanyProfile>("cloudCompanyJoin",new { installationId=settings.LicenseInstallationId, secret=settings.LicenseSecret },token).ConfigureAwait(false);
             if(validated.CompanyId!=Profile.CompanyId||validated.SourceUserId!=Profile.SourceUserId||validated.Role!=Profile.Role)return false;
-            Profile.LastVerifiedAtUtc=DateTime.UtcNow;Profile.CompanyName=validated.CompanyName;Profile.Username=validated.Username;Profile.DisplayName=validated.DisplayName;Profile.SiteName=validated.SiteName;Profile.LicenseValidUntilUtc=validated.LicenseValidUntilUtc;Profile.MustChangePassword=validated.MustChangePassword;Profile.TemporaryPasswordExpiresAtUtc=validated.TemporaryPasswordExpiresAtUtc;PersistSession();return true;
+            Profile.LastVerifiedAtUtc=DateTime.UtcNow;Profile.CompanyName=validated.CompanyName;Profile.Username=validated.Username;Profile.DisplayName=validated.DisplayName;Profile.SiteName=validated.SiteName;Profile.LicenseValidUntilUtc=validated.LicenseValidUntilUtc;Profile.MustChangePassword=validated.MustChangePassword;Profile.TemporaryPasswordExpiresAtUtc=validated.TemporaryPasswordExpiresAtUtc;PersistSession();
+            LicenseService.ClearCachedCompanyBlock();
+            return true;
         }
         catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException) { return OfflineAccessAllowed; }
-        catch(FirebaseCloudException) { Profile.LastVerifiedAtUtc=DateTime.MinValue;PersistSession();return false; }
+        catch(FirebaseCloudException ex)
+        {
+            Profile.LastVerifiedAtUtc=DateTime.MinValue;PersistSession();
+            // Papierkorb/gelöscht cachen, damit weder Trial noch Offline geht
+            // und die Startprüfung die verständliche Meldung zeigen kann.
+            if (LicenseService.TryGetCompanyBlock(ex, out var blockStatus, out var purgeAfterUtc))
+                LicenseService.CacheCompanyBlock(blockStatus, purgeAfterUtc);
+            return false;
+        }
     }
     /// <summary>
     /// Setzt mit einem temporären Passwort (Admin-/Lizenz-Reset) ein neues
@@ -196,8 +235,20 @@ public static class FirebaseCompanyClient
         if (!response.IsSuccessStatusCode)
         {
             var message="Firmenkonto konnte nicht erreicht werden."; string? details=null;
-            try { var value=JsonDocument.Parse(json).RootElement; if(value.TryGetProperty("error",out var error)&&error.ValueKind==JsonValueKind.String) message=error.GetString()!; if(value.TryGetProperty("details",out var d)) details=d.GetRawText(); } catch { }
-            throw new FirebaseCloudException(response.StatusCode,message,details);
+            string? code=null; string? serverStatus=null; DateTime? purgeAfterUtc=null;
+            try
+            {
+                var value=JsonDocument.Parse(json).RootElement;
+                // Deutsche Servermeldung durchreichen (error oder message),
+                // dazu Code/Status/Löschdatum für Papierkorb (V15).
+                if(value.TryGetProperty("error",out var error)&&error.ValueKind==JsonValueKind.String) message=error.GetString()!;
+                else if(value.TryGetProperty("message",out var messageNode)&&messageNode.ValueKind==JsonValueKind.String) message=messageNode.GetString()!;
+                if(value.TryGetProperty("code",out var codeNode)&&codeNode.ValueKind==JsonValueKind.String) code=codeNode.GetString();
+                if(value.TryGetProperty("status",out var statusNode)&&statusNode.ValueKind==JsonValueKind.String) serverStatus=statusNode.GetString();
+                if(value.TryGetProperty("purgeAfterUtc",out var purgeNode)&&purgeNode.ValueKind==JsonValueKind.String&&purgeNode.TryGetDateTime(out var parsedPurge)) purgeAfterUtc=parsedPurge;
+                if(value.TryGetProperty("details",out var d)) details=d.GetRawText();
+            } catch { }
+            throw new FirebaseCloudException(response.StatusCode,message,details,code,serverStatus,purgeAfterUtc);
         }
         return JsonSerializer.Deserialize<T>(json,Json) ?? throw new InvalidOperationException("Ungültige Firebase-Antwort.");
     }

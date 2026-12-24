@@ -5,6 +5,7 @@ const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestor
 const crypto = require("crypto");
 const { userCollection } = require("./snapshot-store");
 const passwordReset = require("./password-reset");
+const companyTrash = require("./company-trash");
 
 initializeApp();
 const db = getFirestore();
@@ -135,6 +136,25 @@ async function findCompanyForInstallation(installationId) {
   if (!bound.empty)
     return { companyRef: bound.docs[0].ref, companyId: bound.docs[0].id, companyData: bound.docs[0].data(), license };
   return null;
+}
+
+// --- V15: company trash (30 days) ------------------------------------------
+
+async function loadLicense(installationId) {
+  const ref = db.collection("licenses").doc(installationId);
+  const snap = await ref.get();
+  return { ref, snap, data: snap.exists ? snap.data() : null };
+}
+
+function trashedConflict(res) {
+  return failWithCode(res, 409, companyTrash.TRASHED_ADMIN_MESSAGE, "company_trashed");
+}
+
+// Anonymous tombstone left behind by a purge (see company-trash.js).
+async function deletedTombstone(installationId) {
+  const snap = await db.collection("deletedInstallations")
+    .doc(companyTrash.deletedInstallationId(installationId)).get();
+  return snap.exists ? snap.data() : null;
 }
 
 async function loadCompanyUsers(companyRef, companyData) {
@@ -277,11 +297,31 @@ exports.login = onRequest({ region: "europe-west1" }, async (req, res) => {
     const found = await findCompanyByCode(companyCode);
     if (!found) return failLogin();
     const { companyRef, companyId, companyData } = found;
-    if (companyData.isActive === false) return failLogin();
 
     const currentCompany = await activeCompany(companyRef);
-    if (!currentCompany)
+    if (!currentCompany) {
+      // A trashed company must not be revealed by the company code alone:
+      // the trash message is only shown after a correct password, exactly
+      // like the temporary-password expiry below. Everything else stays
+      // generic.
+      let trashed = companyTrash.isTrashed(companyData);
+      if (!trashed && validInstallationId(String(companyData.licenseInstallationId || ""))) {
+        const license = await loadLicense(String(companyData.licenseInstallationId));
+        trashed = companyTrash.isTrashed(license.data);
+      }
+      if (trashed) {
+        const trashSnap = await userCollection(companyRef, companyData)
+          .where("usernameNormalized", "==", username).limit(1).get();
+        const trashUser = trashSnap.empty ? null : trashSnap.docs[0].data();
+        if (!trashUser || trashUser.isActive !== true ||
+            !passwordReset.verifyPassword(password, trashUser.passwordHash, trashUser.passwordSalt))
+          return failLogin();
+        await clearLoginFailures(companyCode, username);
+        return failWithCode(res, 403, companyTrash.TRASHED_MESSAGE, "company_trashed");
+      }
+      if (companyData.isActive === false) return failLogin();
       return fail(res, 401, "Online-Zugang ist nicht freigeschaltet.");
+    }
 
     const snap = await userCollection(companyRef, currentCompany)
       .where("usernameNormalized", "==", username)
@@ -342,7 +382,13 @@ exports.adminCompanyUsers = onRequest({ region: "europe-west1" }, async (req, re
       return fail(res, 400, "Ungültige Installationskennung.");
 
     const found = await findCompanyForInstallation(installationId);
-    if (!found) return res.json({ ok: true, company: null, users: [] });
+    if (companyTrash.isTrashed(found?.license) || companyTrash.isTrashed(found?.companyData))
+      return trashedConflict(res);
+    if (!found) {
+      const license = await loadLicense(installationId);
+      if (companyTrash.isTrashed(license.data)) return trashedConflict(res);
+      return res.json({ ok: true, company: null, users: [] });
+    }
 
     const users = (await loadCompanyUsers(found.companyRef, found.companyData))
       .map(passwordReset.publicUser)
@@ -376,7 +422,13 @@ exports.adminResetUserPassword = onRequest({ region: "europe-west1" }, async (re
       return fail(res, 400, "Installation und Benutzer sind erforderlich.");
 
     const found = await findCompanyForInstallation(installationId);
-    if (!found) return fail(res, 404, "Für diese Installation ist noch keine Firma synchronisiert.");
+    if (companyTrash.isTrashed(found?.license) || companyTrash.isTrashed(found?.companyData))
+      return trashedConflict(res);
+    if (!found) {
+      const license = await loadLicense(installationId);
+      if (companyTrash.isTrashed(license.data)) return trashedConflict(res);
+      return fail(res, 404, "Für diese Installation ist noch keine Firma synchronisiert.");
+    }
 
     const users = await loadCompanyUsers(found.companyRef, found.companyData);
     const target = users.find(u => u.sourceUserId === sourceUserId);
@@ -613,6 +665,8 @@ exports.syncOnlineAccess = onRequest({ region: "europe-west1", timeoutSeconds: 6
     if (license.secretHash !== sha256(secret))
       return fail(res, 401, "Diese Installation konnte nicht bestätigt werden.");
 
+    if (companyTrash.isTrashed(license))
+      return failWithCode(res, 403, companyTrash.TRASHED_MESSAGE, "company_trashed");
     const validUntil = license.validUntil?.toDate?.() || null;
     if (String(license.status || "").toLowerCase() !== "active" || !validUntil || validUntil <= new Date())
       return fail(res, 403, "Die Lizenz ist für den Online-Zugang nicht aktiv.");
@@ -789,6 +843,13 @@ exports.licenseRequest = onRequest({ region: "europe-west1" }, async (req, res) 
       const current = snap.data();
       if (current.secretHash && current.secretHash !== secretHash)
         return fail(res, 401, "Diese Installation konnte nicht bestätigt werden.");
+      if (companyTrash.isTrashed(current)) {
+        return res.json({
+          ok: true, status: "trashed", validUntilUtc: toIso(current.validUntil),
+          purgeAfterUtc: toIso(current.purgeAfterUtc),
+          message: companyTrash.TRASHED_MESSAGE
+        });
+      }
 
       const preservedStatus = ["active", "suspended"].includes(String(current.status || "").toLowerCase())
         ? current.status
@@ -813,6 +874,13 @@ exports.licenseRequest = onRequest({ region: "europe-west1" }, async (req, res) 
           : after.status === "suspended"
             ? "Diese Installation wurde gesperrt. Bitte wenden Sie sich an den Administrator: irajet.ramadani@gmail.com"
             : "Registrierungsanfrage wurde aktualisiert und wartet auf Freischaltung."
+      });
+    }
+
+    if (await deletedTombstone(installationId)) {
+      return res.json({
+        ok: true, status: "deleted", validUntilUtc: null,
+        message: companyTrash.DELETED_MESSAGE
       });
     }
 
@@ -881,6 +949,8 @@ exports.licenseRecoverySync = onRequest({ region: "europe-west1" }, async (req, 
       const current = snap.data();
       if (current.secretHash && current.secretHash !== secretHash)
         return fail(res, 401, "Diese Installation konnte nicht bestätigt werden.");
+      if (companyTrash.isTrashed(current))
+        return res.json({ ok: true, status: "trashed", message: companyTrash.TRASHED_MESSAGE });
 
       await ref.set({
         secretHash,
@@ -891,6 +961,8 @@ exports.licenseRecoverySync = onRequest({ region: "europe-west1" }, async (req, 
         lastAppVersion: appVersion,
         updatedAt: FieldValue.serverTimestamp()
       }, { merge: true });
+    } else if (await deletedTombstone(installationId)) {
+      return res.json({ ok: true, status: "deleted", message: companyTrash.DELETED_MESSAGE });
     } else {
       await ref.set({
         installationId,
@@ -930,6 +1002,16 @@ exports.licenseStatus = onRequest({ region: "europe-west1" }, async (req, res) =
     const ref = db.collection("licenses").doc(installationId);
     const snap = await ref.get();
     if (!snap.exists) {
+      const tombstone = await deletedTombstone(installationId);
+      if (tombstone) {
+        return res.json({
+          ok: true,
+          status: "deleted",
+          validUntilUtc: null,
+          deletedAtUtc: toIso(tombstone.deletedAtUtc),
+          message: companyTrash.DELETED_MESSAGE
+        });
+      }
       return res.json({
         ok: true,
         status: "unregistered",
@@ -950,13 +1032,21 @@ exports.licenseStatus = onRequest({ region: "europe-west1" }, async (req, res) =
 
     const validUntil = data.validUntil?.toDate?.() || null;
     const expired = data.status === "active" && (!validUntil || validUntil <= new Date());
-    const status = expired ? "expired" : (data.status || "pending");
+    const status = companyTrash.isTrashed(data) ? "trashed"
+      : expired ? "expired" : (data.status || "pending");
 
     res.json({
       ok: true,
       status,
       validUntilUtc: validUntil ? validUntil.toISOString() : null,
-      message: status === "active"
+      ...(status === "trashed" ? {
+        deletedAtUtc: toIso(data.deletedAtUtc),
+        purgeAfterUtc: toIso(data.purgeAfterUtc),
+        remainingDays: companyTrash.remainingDays(data.purgeAfterUtc)
+      } : {}),
+      message: status === "trashed"
+        ? companyTrash.TRASHED_MESSAGE
+        : status === "active"
         ? `Lizenz freigeschaltet bis ${validUntil.toLocaleDateString("de-CH")}.`
         : status === "pending"
           ? "Registrierungsanfrage wartet auf Freischaltung."
@@ -1006,7 +1096,14 @@ exports.adminLicenses = onRequest({ region: "europe-west1" }, async (req, res) =
         lastCheckedAtUtc: toIso(data.lastCheckedAt),
         lastAppVersion: data.lastAppVersion || "",
         hasRecoveryCode: Boolean(data.supportRecoveryCodeHash || data.supportRecoveryCode),
-        recoveryCodeUpdatedAtUtc: toIso(data.supportRecoveryUpdatedAt)
+        recoveryCodeUpdatedAtUtc: toIso(data.supportRecoveryUpdatedAt),
+        statusBeforeTrash: data.statusBeforeTrash || null,
+        deletedAtUtc: toIso(data.deletedAtUtc),
+        purgeAfterUtc: toIso(data.purgeAfterUtc),
+        deletedBy: data.deletedBy || null,
+        deleteReason: data.deleteReason || null,
+        remainingDays: companyTrash.isTrashed(data)
+          ? companyTrash.remainingDays(data.purgeAfterUtc) : null
       };
     });
     res.json({ ok: true, licenses });
@@ -1064,6 +1161,7 @@ exports.adminExtendLicense = onRequest({ region: "europe-west1" }, async (req, r
     if (!snap.exists) return fail(res, 404, "Registrierung nicht gefunden.");
 
     const current = snap.data();
+    if (companyTrash.isTrashed(current)) return trashedConflict(res);
     const now = new Date();
     const existing = current.validUntil?.toDate?.();
     const base = existing && existing > now ? existing : now;
@@ -1103,7 +1201,9 @@ exports.adminSetLicenseStatus = onRequest({ region: "europe-west1" }, async (req
       return fail(res, 400, "Ungültiger Lizenzstatus.");
 
     const ref = db.collection("licenses").doc(installationId);
-    if (!(await ref.get()).exists) return fail(res, 404, "Registrierung nicht gefunden.");
+    const snap = await ref.get();
+    if (!snap.exists) return fail(res, 404, "Registrierung nicht gefunden.");
+    if (companyTrash.isTrashed(snap.data())) return trashedConflict(res);
 
     await ref.set({
       status,
@@ -1116,6 +1216,230 @@ exports.adminSetLicenseStatus = onRequest({ region: "europe-west1" }, async (req
   } catch (error) {
     console.error(error);
     fail(res, 500, "Lizenzstatus konnte nicht gespeichert werden.");
+  }
+});
+
+// --- V15: company trash endpoints (license admin only) ---------------------
+// Confirmation (company name or company code) is always checked server-side;
+// the audit entry may carry the company name until the purge anonymizes it.
+
+exports.adminTrashCompany = onRequest({ region: "europe-west1" }, async (req, res) => {
+  cors(res);
+  if (req.method === "OPTIONS") return res.status(204).send("");
+  if (req.method !== "POST") return fail(res, 405, "Method not allowed.");
+  const claims = await requireOwner(req, res);
+  if (!claims) return;
+
+  try {
+    const installationId = String(req.body?.installationId || "").trim();
+    const confirmation = String(req.body?.confirmation || "");
+    const reason = String(req.body?.reason || "");
+    if (!validInstallationId(installationId))
+      return fail(res, 400, "Ungültige Installationskennung.");
+
+    const license = await loadLicense(installationId);
+    if (!license.snap.exists) return fail(res, 404, "Registrierung nicht gefunden.");
+    const found = await findCompanyForInstallation(installationId);
+    if (companyTrash.isTrashed(license.data) || companyTrash.isTrashed(found?.companyData))
+      return failWithCode(res, 409, "Diese Firma befindet sich bereits im Papierkorb.", "company_trashed");
+
+    const companyName = found?.companyData?.companyName || license.data.companyName || "";
+    const companyCode = found?.companyData?.companyCode || license.data.companyCode || "";
+    if (!companyTrash.confirmationMatches(confirmation, companyName, companyCode))
+      return fail(res, 400, "Bestätigung stimmt nicht mit Firmenname oder Firmen-Code überein.");
+
+    let userCount = null;
+    if (found) {
+      try {
+        userCount = (await loadCompanyUsers(found.companyRef, found.companyData)).length;
+      } catch (error) {
+        console.error(error);
+      }
+    }
+
+    const now = new Date();
+    const by = String(claims.email || OWNER_EMAIL);
+    const fields = companyTrash.trashFields({
+      by, reason, now, previousStatus: license.data.status
+    });
+    const batch = db.batch();
+    batch.set(license.ref, { ...fields, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    if (found)
+      batch.set(found.companyRef,
+        { ...fields, isActive: false, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    batch.set(db.collection("providerAudit").doc(crypto.randomUUID()), {
+      action: "company_trashed", by, atUtc: now.toISOString(),
+      companyId: found?.companyId || license.data.companyId || null,
+      companyName: companyName || null,
+      companyCodeHash: companyTrash.companyCodeHash(companyCode),
+      installationId, deleteReason: fields.deleteReason,
+      purgeAfterUtc: fields.purgeAfterUtc, userCount
+    });
+    await batch.commit();
+
+    res.json({
+      ok: true, status: "trashed",
+      deletedAtUtc: fields.deletedAtUtc, purgeAfterUtc: fields.purgeAfterUtc,
+      remainingDays: companyTrash.TRASH_RETENTION_DAYS, userCount,
+      message: `Firma wurde in den Papierkorb verschoben und wird am ` +
+        `${new Date(fields.purgeAfterUtc).toLocaleDateString("de-CH")} endgültig gelöscht.`
+    });
+  } catch (error) {
+    console.error(error);
+    fail(res, 500, "Firma konnte nicht in den Papierkorb verschoben werden.");
+  }
+});
+
+exports.adminRestoreCompany = onRequest({ region: "europe-west1" }, async (req, res) => {
+  cors(res);
+  if (req.method === "OPTIONS") return res.status(204).send("");
+  if (req.method !== "POST") return fail(res, 405, "Method not allowed.");
+  const claims = await requireOwner(req, res);
+  if (!claims) return;
+
+  try {
+    const installationId = String(req.body?.installationId || "").trim();
+    if (!validInstallationId(installationId))
+      return fail(res, 400, "Ungültige Installationskennung.");
+
+    const license = await loadLicense(installationId);
+    if (!license.snap.exists) return fail(res, 404, "Registrierung nicht gefunden.");
+    const found = await findCompanyForInstallation(installationId);
+    if (!companyTrash.isTrashed(license.data) && !companyTrash.isTrashed(found?.companyData))
+      return fail(res, 409, "Diese Firma befindet sich nicht im Papierkorb.");
+
+    const now = new Date();
+    if (companyTrash.isPurgeDue(license.data, now) ||
+        companyTrash.isPurgeDue(found?.companyData, now))
+      return failWithCode(res, 409,
+        "Die 30 Tage im Papierkorb sind abgelaufen. Die Firma wird endgültig gelöscht.",
+        "company_trash_expired");
+
+    const by = String(claims.email || OWNER_EMAIL);
+    const previousStatus = license.data.statusBeforeTrash ||
+      found?.companyData?.statusBeforeTrash;
+    const restored = companyTrash.restoreFields(previousStatus, FieldValue.delete());
+    const companyName = found?.companyData?.companyName || license.data.companyName || "";
+    const companyCode = found?.companyData?.companyCode || license.data.companyCode || "";
+
+    const batch = db.batch();
+    batch.set(license.ref, { ...restored, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    if (found)
+      batch.set(found.companyRef, {
+        ...restored, status: FieldValue.delete(), isActive: true,
+        updatedAt: FieldValue.serverTimestamp()
+      }, { merge: true });
+    batch.set(db.collection("providerAudit").doc(crypto.randomUUID()), {
+      action: "company_restored", by, atUtc: now.toISOString(),
+      companyId: found?.companyId || license.data.companyId || null,
+      companyName: companyName || null,
+      companyCodeHash: companyTrash.companyCodeHash(companyCode),
+      installationId
+    });
+    await batch.commit();
+
+    // Temporary passwords issued before the trash must not become usable
+    // again: expire them through the versioned credential change. Failures
+    // per user do not undo the restore; they are reported in the response.
+    let tempPasswordsInvalidated = 0;
+    let tempPasswordFailures = 0;
+    if (found) {
+      try {
+        const users = await loadCompanyUsers(found.companyRef, found.companyData);
+        const nowIso = now.toISOString();
+        for (const user of users.filter(u => u.mustChangePassword === true)) {
+          try {
+            // Re-read the company each time: every credential change moves
+            // the active user-set pointer.
+            const fresh = (await found.companyRef.get()).data() || found.companyData;
+            await applyCredentialChange({
+              companyRef: found.companyRef,
+              companyData: fresh,
+              sourceUserId: user.sourceUserId,
+              mutate: current => ({ ...current, temporaryPasswordExpiresAtUtc: nowIso }),
+              audit: { action: "temporary_password_invalidated_on_restore", by, atUtc: nowIso }
+            });
+            tempPasswordsInvalidated++;
+          } catch (error) {
+            tempPasswordFailures++;
+            console.error(error);
+          }
+        }
+      } catch (error) {
+        tempPasswordFailures++;
+        console.error(error);
+      }
+    }
+
+    const validUntil = license.data.validUntil?.toDate?.() || null;
+    const effectiveStatus = restored.status === "active" && (!validUntil || validUntil <= now)
+      ? "expired" : restored.status;
+    res.json({
+      ok: true, status: restored.status, effectiveStatus,
+      tempPasswordsInvalidated, tempPasswordFailures,
+      message: effectiveStatus === "expired"
+        ? "Firma wurde wiederhergestellt. Die Lizenz ist jedoch abgelaufen."
+        : "Firma wurde wiederhergestellt."
+    });
+  } catch (error) {
+    console.error(error);
+    fail(res, 500, "Firma konnte nicht wiederhergestellt werden.");
+  }
+});
+
+exports.adminPurgeCompany = onRequest({ region: "europe-west1", timeoutSeconds: 300 }, async (req, res) => {
+  cors(res);
+  if (req.method === "OPTIONS") return res.status(204).send("");
+  if (req.method !== "POST") return fail(res, 405, "Method not allowed.");
+  const claims = await requireOwner(req, res);
+  if (!claims) return;
+
+  try {
+    const installationId = String(req.body?.installationId || "").trim();
+    const confirmation = String(req.body?.confirmation || "");
+    if (!validInstallationId(installationId))
+      return fail(res, 400, "Ungültige Installationskennung.");
+
+    const license = await loadLicense(installationId);
+    if (!license.snap.exists) {
+      // Idempotent: purging an already purged installation is a no-op.
+      if (await deletedTombstone(installationId))
+        return res.json({ ok: true, alreadyPurged: true, message: companyTrash.DELETED_MESSAGE });
+      return fail(res, 404, "Registrierung nicht gefunden.");
+    }
+    const found = await findCompanyForInstallation(installationId);
+    if (!companyTrash.isTrashed(license.data) && !companyTrash.isTrashed(found?.companyData))
+      return fail(res, 409,
+        "Endgültiges Löschen ist nur aus dem Papierkorb möglich. Bitte die Firma zuerst in den Papierkorb verschieben.");
+
+    const companyName = found?.companyData?.companyName || license.data.companyName || "";
+    const companyCode = found?.companyData?.companyCode || license.data.companyCode || "";
+    if (!companyTrash.confirmationMatches(confirmation, companyName, companyCode))
+      return fail(res, 400, "Bestätigung stimmt nicht mit Firmenname oder Firmen-Code überein.");
+
+    let users = null;
+    if (found) {
+      try {
+        users = await loadCompanyUsers(found.companyRef, found.companyData);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+    const counts = await companyTrash.purgeCompany(db, getAuth(), {
+      companyRef: found?.companyRef || null,
+      companyId: found?.companyId || license.data.companyId || null,
+      companyData: found?.companyData || null,
+      licenseRefs: [license.ref],
+      installationIds: [installationId],
+      users,
+      by: String(claims.email || OWNER_EMAIL),
+      fieldDelete: FieldValue.delete()
+    });
+
+    res.json({ ok: true, counts, message: "Firma wurde endgültig gelöscht." });
+  } catch (error) {
+    console.error(error);
+    fail(res, 500, "Firma konnte nicht endgültig gelöscht werden.");
   }
 });
 

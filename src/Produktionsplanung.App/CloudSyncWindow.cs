@@ -28,14 +28,14 @@ public sealed class CloudSyncWindow : Window
     }
     private async void Retry(object sender,RoutedEventArgs e)
     {
-        try { using(var db=new AppDbContext())FirebaseCloudStorage.Sql(db,"UPDATE CloudOutbox SET NextRetryAtUtc='' WHERE NextRetryAtUtc<>'9999-12-31'");await FirebaseCompanySync.SynchronizeAsync();Refresh(); }catch(Exception ex){status.Text=ex.Message;}
+        try { using(var db=new AppDbContext())FirebaseCloudStorage.Sql(db,"UPDATE CloudOutbox SET NextRetryAtUtc='' WHERE NextRetryAtUtc<>'9999-12-31'");await FirebaseCompanySync.SynchronizeAsync();Refresh(); }catch(Exception ex){status.Text=FriendlyError.Describe(ex);}
     }
     private async void Discard(object sender,RoutedEventArgs e)
     {
         if(MessageBox.Show("Die gemeinsamen Firmendaten neu laden und alle noch nicht übertragenen Änderungen dieses PCs verwerfen? Die bisherige Arbeitskopie wird zusätzlich gesichert.",Title,MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
         await FirebaseCompanySync.PauseAsync();
         try { CloudEditBaseline.Clear();await FirebaseCompanySync.BootstrapAsync(null);Refresh(); }
-        catch(Exception ex){status.Text=ex.Message;}
+        catch(Exception ex){status.Text=FriendlyError.Describe(ex);}
         finally{FirebaseCompanySync.Start();}
     }
     private async void Compare(object sender,RoutedEventArgs e)
@@ -62,7 +62,7 @@ public sealed class CloudSyncWindow : Window
             using(var db=new AppDbContext())FirebaseCompanySync.RebaseConflict(db,selected.Id,remote.Records);
             await FirebaseCompanySync.SynchronizeAsync();Refresh();
         }
-        catch(Exception ex){status.Text=ex.Message;}
+        catch(Exception ex){status.Text=FriendlyError.Describe(ex);}
     }
     private sealed record FieldComparison(string Bereich,string Feld,string Lokal,string Firma);
     private static string Label(string field)=>field switch {"FirstName"=>"Vorname","LastName"=>"Nachname","PersonnelNumber"=>"Personalnummer","Name"=>"Name","Subject"=>"Betreff","Details"=>"Beschreibung","Quantity"=>"Menge","Status"=>"Status","Priority"=>"Priorität","Comment"=>"Notiz",_=>System.Text.RegularExpressions.Regex.Replace(field,"([a-z])([A-Z])","$1 $2")};

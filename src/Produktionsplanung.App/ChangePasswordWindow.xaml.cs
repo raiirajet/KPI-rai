@@ -100,7 +100,7 @@ public partial class ChangePasswordWindow : Window
                     NewPasswordBox.Password, FirebaseCompanyClient.Profile!.UserSetVersion, true, CurrentPasswordBox.Password);
                 QuickAccessService.Clear(); DialogResult = true; Close();
             }
-            catch (Exception ex) { StatusBlock.Text = ex.Message; }
+            catch (Exception ex) { StatusBlock.Text = FriendlyError.Describe(ex); }
             return;
         }
         var result = AuthenticationService.ChangeOwnPassword(CurrentPasswordBox.Password, NewPasswordBox.Password);
