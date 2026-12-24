@@ -27,6 +27,22 @@ public sealed class AppSettings
     public double DefaultRestHours { get; set; } = 11;
     public bool DefaultMinimumStaffCritical { get; set; } = true;
     public bool DefaultRequiresHandover { get; set; }
+
+    // V13 Anpassungen (firmenweit, lokal gespeichert; Logo bleibt lokal,
+    // kein Cloud-Upload von Bilddaten). Defaults = bisheriges Verhalten.
+    public string AccentColor { get; set; } = "#2563EB";
+    public string CompanyLogoBase64 { get; set; } = string.Empty;
+    public string HolidayRegion { get; set; } = "CH";
+    public List<string> CustomHolidays { get; set; } = new();
+    public double SurchargeNightPercent { get; set; } = 25;
+    public double SurchargeWeekendPercent { get; set; } = 50;
+    public double SurchargeHolidayPercent { get; set; } = 100;
+    public int MaxConsecutiveDays { get; set; }
+    public double MaxWeeklyHours { get; set; }
+    public double AutoStaffFairnessWeight { get; set; } = 3;
+    public double AutoStaffTargetHoursWeight { get; set; } = 2;
+    public double AutoStaffRestWeight { get; set; } = 2;
+    public bool AutoStaffQualificationRequired { get; set; } = true;
     public string DefaultBackupDirectory { get; set; } = AppPaths.IsPortableMode ? "Backups" : AppPaths.BackupsDirectory;
     public string DefaultExportDirectory { get; set; } = AppPaths.IsPortableMode ? "Exports" : AppPaths.ExportsDirectory;
     public bool AutoBackupOnExit { get; set; } = true;
@@ -154,6 +170,10 @@ public sealed class UserUiPreferences
     public bool OperationsGroupCollapsed { get; set; }
     public bool DashboardMoreExpanded { get; set; }
     public bool FirstStepsDismissed { get; set; }
+    // V13 Design pro Nutzer: hell/dunkel/System, Schriftgrösse, Dichte.
+    public string ThemeMode { get; set; } = "Hell";
+    public string FontScale { get; set; } = "Normal";
+    public string UiDensity { get; set; } = "Luftig";
     public int AppTourLastShownVersion { get; set; }
     public int AppTourCompletedVersion { get; set; }
 }
@@ -345,6 +365,14 @@ public static class AppSettingsService
         WeekPlanningOnlyProblems = source.WeekPlanningOnlyProblems,
         DashboardStaffingExpandedIds = new List<int>(source.DashboardStaffingExpandedIds),
         DashboardStaffingCollapsedIds = new List<int>(source.DashboardStaffingCollapsedIds),
+        OverviewGroupCollapsed = source.OverviewGroupCollapsed,
+        PeopleGroupCollapsed = source.PeopleGroupCollapsed,
+        OperationsGroupCollapsed = source.OperationsGroupCollapsed,
+        DashboardMoreExpanded = source.DashboardMoreExpanded,
+        FirstStepsDismissed = source.FirstStepsDismissed,
+        ThemeMode = source.ThemeMode,
+        FontScale = source.FontScale,
+        UiDensity = source.UiDensity,
         AppTourLastShownVersion = source.AppTourLastShownVersion,
         AppTourCompletedVersion = source.AppTourCompletedVersion
     };
@@ -396,6 +424,20 @@ public static class AppSettingsService
         settings.RecoveryCodeHash = settings.RecoveryCodeHash?.Trim() ?? string.Empty;
         settings.RecoveryCodeSalt = settings.RecoveryCodeSalt?.Trim() ?? string.Empty;
         settings.RecoveryCodePendingSupportSync = settings.RecoveryCodePendingSupportSync?.Trim().ToUpperInvariant() ?? string.Empty;
+        settings.AccentColor = ThemeService.NormalizeHex(settings.AccentColor);
+        settings.CompanyLogoBase64 = settings.CompanyLogoBase64?.Trim() ?? string.Empty;
+        if (settings.CompanyLogoBase64.Length > 700_000) settings.CompanyLogoBase64 = string.Empty;
+        settings.HolidayRegion = HolidayCalendar.Resolve(settings.HolidayRegion).Id;
+        settings.CustomHolidays = HolidayCalendar.ParseCustom(settings.CustomHolidays)
+            .Select(x => HolidayCalendar.FormatCustom(x.Date, x.Name)).Distinct().ToList();
+        settings.SurchargeNightPercent = Math.Clamp(settings.SurchargeNightPercent, 0, 300);
+        settings.SurchargeWeekendPercent = Math.Clamp(settings.SurchargeWeekendPercent, 0, 300);
+        settings.SurchargeHolidayPercent = Math.Clamp(settings.SurchargeHolidayPercent, 0, 300);
+        settings.MaxConsecutiveDays = Math.Clamp(settings.MaxConsecutiveDays, 0, 31);
+        settings.MaxWeeklyHours = Math.Clamp(settings.MaxWeeklyHours, 0, 100);
+        settings.AutoStaffFairnessWeight = Math.Clamp(settings.AutoStaffFairnessWeight, 0, 10);
+        settings.AutoStaffTargetHoursWeight = Math.Clamp(settings.AutoStaffTargetHoursWeight, 0, 10);
+        settings.AutoStaffRestWeight = Math.Clamp(settings.AutoStaffRestWeight, 0, 10);
         settings.CalendarSelectedViewIndex = Math.Clamp(settings.CalendarSelectedViewIndex, 0, 2);
         settings.CalendarSearchText ??= string.Empty;
 
@@ -420,5 +462,8 @@ public static class AppSettingsService
         preferences.AppTourCompletedVersion = Math.Max(0, preferences.AppTourCompletedVersion);
         preferences.DashboardStaffingExpandedIds ??= new List<int>();
         preferences.DashboardStaffingCollapsedIds ??= new List<int>();
+        preferences.ThemeMode = ThemeService.NormalizeMode(preferences.ThemeMode);
+        preferences.FontScale = preferences.FontScale is "Klein" or "Gross" ? preferences.FontScale : "Normal";
+        preferences.UiDensity = preferences.UiDensity == "Kompakt" ? "Kompakt" : "Luftig";
     }
 }

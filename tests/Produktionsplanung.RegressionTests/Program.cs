@@ -108,7 +108,8 @@ internal static partial class Program
             ("Station setup with own definitions, structure and rules", StationSetupOwnDefinitions),
             ("Clear structure navigation, dashboard sections and first steps", ClearStructureNavigationDashboardAndFirstSteps),
             ("Setup wizard applies presets idempotently and skippable", SetupWizardApplyIdempotentAndSkippable),
-            ("Week plan drag and drop validation, matrix, move copy delete undo", WeekPlanDragDropValidationAndMatrix)
+            ("Week plan drag and drop validation, matrix, move copy delete undo", WeekPlanDragDropValidationAndMatrix),
+            ("Customization design rules holidays surcharges rotation auto-staff", CustomizationDesignRulesAndAutoStaff)
         };
         var failed = 0;
         var failedNames = new List<string>();

@@ -227,7 +227,13 @@
                     <TextBlock Text="Ruhezeit zwischen zwei Einsätzen (Stunden)" Style="{StaticResource FieldLabelTextStyle}" />
                     <TextBox x:Name="RulesRestHoursBox" Height="38" Width="160" HorizontalAlignment="Left"
                              AutomationProperties.Name="Ruhezeit in Stunden" />
-                    <TextBlock Text="Diese Werte sind Standards für neue Stationen und können an jeder Station einzeln angepasst werden."
+                    <TextBlock Text="Feiertagsregion / Kanton" Style="{StaticResource FieldLabelTextStyle}" Margin="0,18,0,4" />
+                    <ComboBox x:Name="RulesHolidayRegionCombo" Height="38" Width="320" HorizontalAlignment="Left"
+                              DisplayMemberPath="DisplayName" AutomationProperties.Name="Feiertagsregion" />
+                    <TextBlock Text="Firmenfarbe (Hex, z. B. #0E9594)" Style="{StaticResource FieldLabelTextStyle}" Margin="0,14,0,4" />
+                    <TextBox x:Name="RulesAccentColorBox" Height="38" Width="160" HorizontalAlignment="Left"
+                             AutomationProperties.Name="Firmenfarbe" />
+                    <TextBlock Text="Design, Zuschläge und weitere Regeln stellen Sie in den Einstellungen ein (Design bzw. Regeln &amp; Feiertage). Diese Werte sind Standards für neue Stationen und können an jeder Station einzeln angepasst werden."
                                Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,14,0,0" />
                 </StackPanel>
 

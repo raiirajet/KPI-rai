@@ -56,6 +56,8 @@ public partial class MainWindow : Window
         systemGroupCollapsed = preferences.SystemGroupCollapsed;
         SetSidebarCollapsed(preferences.SidebarCollapsed, persist: false);
         ApplyIndustryProfile();
+        ApplyDesignPreferences(preferences);
+        RefreshCompanyLogo();
 
         inactivityTimer.Tick += InactivityTimer_Tick;
         inactivityTimer.Start();
@@ -230,6 +232,23 @@ public partial class MainWindow : Window
     }
 
     private void HelpButton_Click(object sender, RoutedEventArgs e) => StartGuidedTour();
+
+    /// <summary>V13: Schriftgrösse/Dichte als Skalierung, Logo in der Sidebar.</summary>
+    public void ApplyDesignPreferences(UserUiPreferences preferences)
+    {
+        var scale = ThemeService.UiScale(preferences);
+        RootGrid.LayoutTransform = Math.Abs(scale - 1) < 0.001
+            ? Transform.Identity
+            : new ScaleTransform(scale, scale);
+    }
+
+    public void RefreshCompanyLogo()
+    {
+        var logo = ThemeService.LoadLogo(AppSettingsService.Load().CompanyLogoBase64);
+        CompanyLogoImage.Source = logo;
+        CompanyLogoImage.Visibility = logo is null ? Visibility.Collapsed : Visibility.Visible;
+        DefaultBrandLogo.Visibility = logo is null ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     public void RefreshContextHelpPreference()
     {

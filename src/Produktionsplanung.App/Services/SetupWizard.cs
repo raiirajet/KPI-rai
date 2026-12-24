@@ -53,6 +53,9 @@ public sealed class SetupRulesDraft
     public double RestHours { get; set; } = 11;
     public bool MinimumStaffCritical { get; set; } = true;
     public bool RequiresHandover { get; set; }
+    // V13: Feiertagsregion und Firmenfarbe gleich mit voreinstellen.
+    public string HolidayRegion { get; set; } = "CH";
+    public string AccentColor { get; set; } = "#2563EB";
 }
 
 /// <summary>Gesamter Entwurf des Assistenten (alle Schritte).</summary>
@@ -88,6 +91,8 @@ public sealed class SetupWizardDraft
             profile.Id == IndustryProfiles.HospitalId;
         draft.Rules.RestHours = settings.DefaultRestHours;
         draft.Rules.MinimumStaffCritical = settings.DefaultMinimumStaffCritical;
+        draft.Rules.HolidayRegion = settings.HolidayRegion;
+        draft.Rules.AccentColor = settings.AccentColor;
         draft.Rules.RequiresHandover = settings.DefaultRequiresHandover ||
             profile.Id == IndustryProfiles.HospitalId;
         draft.RefreshSuggestions(profile);
@@ -143,7 +148,7 @@ public sealed class SetupWizardDraft
                     : string.Empty) + "\n" +
                 $"Regeln: Pikett {(Rules.RequiresOnCall ? "ja" : "nein")} · Ruhezeit {Rules.RestHours:0.#} h · " +
                 $"Mindestbesetzung {(Rules.MinimumStaffCritical ? "kritisch" : "Warnung")} · " +
-                $"Übergabe {(Rules.RequiresHandover ? "ja" : "nein")}\n" +
+                $"Übergabe {(Rules.RequiresHandover ? "ja" : "nein")} · Feiertage {HolidayCalendar.Resolve(Rules.HolidayRegion).DisplayName} · Firmenfarbe {Rules.AccentColor}\n" +
                 $"Mitarbeitende: {EmployeeNames.Count} neu erfasst\n\n" +
                 "Vorhandene Einträge werden nicht doppelt angelegt und nichts wird gelöscht. " +
                 "Alles bleibt später in den Einstellungen und Stammdaten änderbar.";
@@ -389,6 +394,8 @@ public static class SetupWizardService
             settings.DefaultRestHours = Math.Clamp(draft.Rules.RestHours, 0, 24);
             settings.DefaultMinimumStaffCritical = draft.Rules.MinimumStaffCritical;
             settings.DefaultRequiresHandover = draft.Rules.RequiresHandover;
+            settings.HolidayRegion = HolidayCalendar.Resolve(draft.Rules.HolidayRegion).Id;
+            settings.AccentColor = ThemeService.NormalizeHex(draft.Rules.AccentColor);
         });
 
         return new SetupWizardResult(

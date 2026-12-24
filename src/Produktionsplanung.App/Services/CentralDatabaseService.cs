@@ -71,6 +71,16 @@ public static class CentralDatabaseService
                     $"ALTER TABLE \"{schema}\".\"Workstations\" ADD COLUMN IF NOT EXISTS {column};",
                     cancellationToken);
             }
+            // V13: Schichtfarbe/Kurzzeichen und Stundensatz.
+            foreach (var statement in new[]
+                     {
+                         $"ALTER TABLE \"{schema}\".\"Shifts\" ADD COLUMN IF NOT EXISTS \"Color\" text NOT NULL DEFAULT '';",
+                         $"ALTER TABLE \"{schema}\".\"Shifts\" ADD COLUMN IF NOT EXISTS \"ShortCode\" text NOT NULL DEFAULT '';",
+                         $"ALTER TABLE \"{schema}\".\"Employees\" ADD COLUMN IF NOT EXISTS \"HourlyRate\" double precision NOT NULL DEFAULT 0;"
+                     })
+            {
+                await central.Database.ExecuteSqlRawAsync(statement, cancellationToken);
+            }
         }
 
         if (!await central.UserAccounts.AsNoTracking().AnyAsync(cancellationToken))

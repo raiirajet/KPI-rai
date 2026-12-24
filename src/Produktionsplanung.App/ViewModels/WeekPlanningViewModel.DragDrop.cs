@@ -35,9 +35,41 @@ public partial class WeekPlanningViewModel
 
     public bool IsEmployeeMode => MatrixMode == "Mitarbeitende";
     public string MatrixTitle => IsEmployeeMode ? "Wochenplan · Mitarbeitende" : $"Wochenplan · {WorkplacesLabel}";
-    public string ConflictSummary => Alerts.Count == 0
-        ? "Keine Konflikte in dieser Woche ✓"
-        : $"{Alerts.Count} Konflikt(e) / Hinweis(e) in dieser Woche";
+    public string ConflictSummary
+    {
+        get
+        {
+            var limits = LimitWarnings();
+            var baseText = Alerts.Count == 0
+                ? "Keine Konflikte in dieser Woche ✓"
+                : $"{Alerts.Count} Konflikt(e) / Hinweis(e) in dieser Woche";
+            return limits.Count == 0 ? baseText
+                : baseText + " · ⚠ " + string.Join(" ", limits.Take(2)) +
+                  (limits.Count > 2 ? $" (+{limits.Count - 2} weitere)" : "");
+        }
+    }
+
+    /// <summary>V13: Arbeitsgrenzen (Tage am Stück / Wochenstunden) als Warnung.</summary>
+    private List<string> LimitWarnings()
+    {
+        var settings = AppSettingsService.Load();
+        var limits = new WorkLimitSettings(settings.MaxConsecutiveDays, settings.MaxWeeklyHours);
+        if (limits.MaxConsecutiveDays <= 0 && limits.MaxWeeklyHours <= 0) return new List<string>();
+        var warnings = new List<string>();
+        foreach (var employee in _weekEmployees)
+        {
+            var days = _weekAssignments.Where(x => x.EmployeeId == employee.Id)
+                .Select(x =>
+                {
+                    var start = x.Date.Date + x.StartTime;
+                    var end = x.Date.Date + x.EndTime;
+                    if (end <= start) end = end.AddDays(1);
+                    return (x.Date, Math.Max(0, (end - start).TotalHours - x.BreakMinutes / 60d));
+                });
+            warnings.AddRange(WorkLimits.Check($"{employee.LastName}, {employee.FirstName}", days, limits));
+        }
+        return warnings;
+    }
     public bool CanEditPlan => SessionService.IsPlannerOrAdmin;
 
     partial void OnMatrixModeChanged(string value)
@@ -64,7 +96,7 @@ public partial class WeekPlanningViewModel
     private int? _lastWorkstationId;
     private readonly Stack<WeekUndoEntry> _undo = new();
 
-    private sealed record WeekUndoEntry(string Label, PlanningAssignment? Before, int? CreatedId);
+    private sealed record WeekUndoEntry(string Label, PlanningAssignment? Before, int? CreatedId, List<int>? CreatedIds = null);
 
     internal void CacheWeekData(
         List<PlanningAssignment> assignments, List<Absence> absences,
@@ -158,6 +190,7 @@ public partial class WeekPlanningViewModel
                 Date = day,
                 Header = day.ToString("ddd dd.MM.", CultureInfo.GetCultureInfo("de-CH")),
                 Text = $"{planned} geplant" + (minimum > 0 ? $" · Min {minimum}" : ""),
+                HolidayText = HolidayTextFor(day),
                 IsToday = day == DateTime.Today,
                 IsWeekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday,
                 StatusBrush = status switch
@@ -177,11 +210,20 @@ public partial class WeekPlanningViewModel
                 if (search.Length > 0 && !name.Contains(search, StringComparison.OrdinalIgnoreCase)) continue;
                 var own = _weekAssignments.Where(x => x.EmployeeId == employee.Id).ToList();
                 if (rootId is not null && !own.Any(x => RootOf(x.WorkstationId) == rootId)) continue;
+                var plannedHours = own.Sum(x =>
+                {
+                    var start = x.Date.Date + x.StartTime;
+                    var end = x.Date.Date + x.EndTime;
+                    if (end <= start) end = end.AddDays(1);
+                    return Math.Max(0, (end - start).TotalHours - x.BreakMinutes / 60d);
+                });
+                var target = TargetHours.Evaluate(plannedHours, employee.WeeklyTargetHours);
                 var row = new WeekMatrixRow
                 {
                     EmployeeId = employee.Id,
                     Label = name,
-                    SubLabel = employee.Role
+                    SubLabel = $"{employee.Role} · {target.Text} · {target.Status}" +
+                               (employee.WorkloadPercent != 100 ? $" · {employee.WorkloadPercent}%" : "")
                 };
                 foreach (var day in days)
                 {
@@ -220,6 +262,13 @@ public partial class WeekPlanningViewModel
         }
     }
 
+    private static string HolidayTextFor(DateTime day)
+    {
+        var settings = AppSettingsService.Load();
+        var holiday = HolidayCalendar.On(settings.HolidayRegion, settings.CustomHolidays, day);
+        return holiday is null ? string.Empty : "🎉 " + holiday.Name;
+    }
+
     private int RootOf(int workstationId) =>
         _rootLookup.TryGetValue(workstationId, out var root) ? root.RootWorkstationId : workstationId;
 
@@ -233,13 +282,15 @@ public partial class WeekPlanningViewModel
         EmployeeId = employeeId,
         WorkstationId = workstationId,
         IsToday = day == DateTime.Today,
-        IsWeekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday
+        IsWeekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday,
+        HolidayText = HolidayTextFor(day)
     };
 
     private WeekAssignmentChip ChipFor(PlanningAssignment a, bool stationLabel)
     {
         var ws = _weekWorkstations.FirstOrDefault(x => x.Id == a.WorkstationId);
         var shiftName = a.Shift?.Name ?? "Individuell";
+        var shiftLabel = string.IsNullOrWhiteSpace(a.Shift?.ShortCode) ? shiftName : a.Shift!.ShortCode;
         var absence = _weekAbsences.Any(x => x.EmployeeId == a.EmployeeId
             && x.StartDate.Date <= a.Date.Date && x.EndDate.Date >= a.Date.Date);
         return new WeekAssignmentChip
@@ -250,16 +301,24 @@ public partial class WeekPlanningViewModel
             ShiftId = a.ShiftId,
             Date = a.Date.Date,
             Label = stationLabel
-                ? $"{ws?.DisplayLabel ?? "Station"} · {shiftName}"
-                : $"{a.Employee.LastName}, {a.Employee.FirstName} · {shiftName}",
+                ? $"{ws?.DisplayLabel ?? "Station"} · {shiftLabel}"
+                : $"{a.Employee.LastName}, {a.Employee.FirstName} · {shiftLabel}",
             Detail = $"{a.StartTime:hh\\:mm}–{a.EndTime:hh\\:mm}"
                      + (IndustryRules.IsOnCallShift(shiftName) ? " · Pikett" : ""),
             ToolTip = $"{WorkstationHierarchy.PathOrName(_pathLookup, a.WorkstationId, ws?.Name ?? "")} · {shiftName} {a.StartTime:hh\\:mm}–{a.EndTime:hh\\:mm}"
                       + (absence ? "\n⚠ Person ist an diesem Tag abwesend." : ""),
             IsOnCall = IndustryRules.IsOnCallShift(shiftName),
             HasConflict = absence,
-            ColorBrush = ws is null ? Brushes.SlateGray : ColorBrushFor(ws)
+            ColorBrush = ShiftColorBrushFor(a.Shift) ?? (ws is null ? Brushes.SlateGray : ColorBrushFor(ws))
         };
+    }
+
+    /// <summary>V13: eigene Schichtfarbe hat Vorrang vor der Stationsfarbe.</summary>
+    private static Brush? ShiftColorBrushFor(Shift? shift)
+    {
+        if (shift is null || string.IsNullOrWhiteSpace(shift.Color)) return null;
+        try { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(shift.Color)!); }
+        catch { return null; }
     }
 
     private static Brush ColorBrushFor(Workstation ws)
@@ -537,7 +596,15 @@ public partial class WeekPlanningViewModel
         var entry = _undo.Pop();
         CanUndo = _undo.Count > 0;
         using var db = new AppDbContext();
-        if (entry.CreatedId.HasValue)
+        if (entry.CreatedIds is { Count: > 0 })
+        {
+            foreach (var id in entry.CreatedIds)
+            {
+                var created = db.PlanningAssignments.FirstOrDefault(x => x.Id == id);
+                if (created is not null) db.PlanningAssignments.Remove(created);
+            }
+        }
+        else if (entry.CreatedId.HasValue)
         {
             var created = db.PlanningAssignments.FirstOrDefault(x => x.Id == entry.CreatedId.Value);
             if (created is not null) db.PlanningAssignments.Remove(created);
@@ -568,6 +635,13 @@ public partial class WeekPlanningViewModel
         LoadWeek();
     }
 
+    /// <summary>V13: mehrere erstellte Einsätze (Auto-Besetzen) als ein Undo-Schritt.</summary>
+    private void PushUndoCreated(string label, List<int> createdIds)
+    {
+        _undo.Push(new WeekUndoEntry(label, null, null, createdIds));
+        CanUndo = _undo.Count > 0;
+    }
+
     private static string WarningSuffix(WeekPlanDropCheck check) =>
         check.HasWarnings ? " ⚠ " + string.Join(" ", check.Warnings) : "";
 }
@@ -589,6 +663,8 @@ public sealed partial class WeekMatrixCell : ObservableObject
     public bool IsToday { get; set; }
     public bool IsWeekend { get; set; }
     public string AbsenceText { get; set; } = string.Empty;
+    public string HolidayText { get; set; } = string.Empty;
+    public bool HasHoliday => HolidayText.Length > 0;
     public bool HasAbsence => AbsenceText.Length > 0;
     public ObservableCollection<WeekAssignmentChip> Chips { get; } = new();
 
@@ -644,4 +720,6 @@ public sealed class WeekDaySummary
     public bool IsToday { get; set; }
     public bool IsWeekend { get; set; }
     public Brush StatusBrush { get; set; } = Brushes.SeaGreen;
+    public string HolidayText { get; set; } = string.Empty;
+    public bool HasHoliday => HolidayText.Length > 0;
 }

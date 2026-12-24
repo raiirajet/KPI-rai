@@ -334,6 +334,11 @@
                                 </StackPanel>
                             </Grid>
 
+                            <TextBlock Text="Stundensatz (optional, für Zuschlags-Beträge)" FontWeight="SemiBold"/>
+                            <TextBox Text="{Binding HourlyRate, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,4,0,10" Height="38" Padding="8,4"
+                                     ToolTip="0 = kein Betrag, Zuschläge werden nur als Stunden gezeigt" />
+
                             <CheckBox Content="Mitarbeiter aktiv"
                                       IsChecked="{Binding IsActive}" Margin="0,4,0,12"/>
 

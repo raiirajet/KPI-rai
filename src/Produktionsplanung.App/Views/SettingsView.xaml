@@ -176,6 +176,49 @@
             <TabItem Header="Benutzeroberfläche">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="6,14,6,16">
+                        <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="Design" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <TextBlock Text="Firmenfarbe und Logo gelten für alle, Modus/Schrift/Dichte nur für dich. Änderungen zeigen sich sofort als Vorschau."
+                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,14" TextWrapping="Wrap" />
+                                <TextBlock Text="Firmenfarbe (Akzent)" Style="{StaticResource FieldLabelTextStyle}" />
+                                <WrapPanel Margin="0,0,0,10">
+                                    <Button Width="38" Height="38" Margin="0,0,8,8" Background="#2563EB" Command="{Binding PickAccentColorCommand}" CommandParameter="#2563EB" ToolTip="Blau" />
+                                    <Button Width="38" Height="38" Margin="0,0,8,8" Background="#0E9594" Command="{Binding PickAccentColorCommand}" CommandParameter="#0E9594" ToolTip="Türkis" />
+                                    <Button Width="38" Height="38" Margin="0,0,8,8" Background="#15803D" Command="{Binding PickAccentColorCommand}" CommandParameter="#15803D" ToolTip="Grün" />
+                                    <Button Width="38" Height="38" Margin="0,0,8,8" Background="#7C4DBE" Command="{Binding PickAccentColorCommand}" CommandParameter="#7C4DBE" ToolTip="Violett" />
+                                    <Button Width="38" Height="38" Margin="0,0,8,8" Background="#C2410C" Command="{Binding PickAccentColorCommand}" CommandParameter="#C2410C" ToolTip="Orange" />
+                                    <Button Width="38" Height="38" Margin="0,0,8,8" Background="#B91C1C" Command="{Binding PickAccentColorCommand}" CommandParameter="#B91C1C" ToolTip="Rot" />
+                                    <Button Width="38" Height="38" Margin="0,0,8,8" Background="#334155" Command="{Binding PickAccentColorCommand}" CommandParameter="#334155" ToolTip="Anthrazit" />
+                                    <Border Width="38" Height="38" Margin="0,0,8,8" CornerRadius="8" Background="{Binding AccentPreviewBrush}" ToolTip="Vorschau" />
+                                    <TextBox Text="{Binding AccentColor, UpdateSourceTrigger=PropertyChanged}" Width="110" Height="38"
+                                             AutomationProperties.Name="Firmenfarbe Hex" ToolTip="Eigene Farbe als Hex, z. B. #0E9594" />
+                                </WrapPanel>
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Modus" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <ComboBox ItemsSource="{Binding ThemeModeOptions}" SelectedItem="{Binding ThemeMode, Mode=TwoWay}" Height="38" AutomationProperties.Name="Hell Dunkel System" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Schriftgrösse" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <ComboBox ItemsSource="{Binding FontScaleOptions}" SelectedItem="{Binding FontScale, Mode=TwoWay}" Height="38" AutomationProperties.Name="Schriftgrösse" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Ansichtsdichte" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <ComboBox ItemsSource="{Binding UiDensityOptions}" SelectedItem="{Binding UiDensity, Mode=TwoWay}" Height="38" AutomationProperties.Name="Ansichtsdichte" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="Eigenes Logo" Style="{StaticResource FieldLabelTextStyle}" />
+                                <WrapPanel>
+                                    <Image Source="{Binding CompanyLogo}" Height="46" MaxWidth="180" Stretch="Uniform" Margin="0,0,12,8" />
+                                    <Button Content="Logo wählen …" Command="{Binding ChooseLogoCommand}" Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,8" />
+                                    <Button Content="Logo entfernen" Command="{Binding RemoveLogoCommand}" Style="{StaticResource ActionButtonStyle}" Margin="0,0,12,8" />
+                                    <TextBlock Text="{Binding LogoStatus}" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
                         <Border Style="{StaticResource SectionCardStyle}">
                             <StackPanel>
                                 <TextBlock Text="Persönliche Ansicht" Style="{StaticResource SectionHeaderTextStyle}" />
@@ -199,6 +242,63 @@
                                     <Button Content="App-Einführung erneut starten"
                                             Command="{Binding StartGuidedTourCommand}"
                                             Style="{StaticResource PrimaryActionButtonStyle}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Regeln &amp; Feiertage">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="6,14,6,16">
+                        <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="Feiertage" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <TextBlock Text="Region wählen und eigene Feiertage ergänzen. Feiertage werden im Wochenplan und Pikett-Kalender markiert und zählen für Zuschläge."
+                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,14" TextWrapping="Wrap" />
+                                <TextBlock Text="Region / Kanton" Style="{StaticResource FieldLabelTextStyle}" />
+                                <ComboBox ItemsSource="{Binding HolidayRegionOptions}" SelectedItem="{Binding SelectedHolidayRegion, Mode=TwoWay}"
+                                          DisplayMemberPath="DisplayName" Height="38" MaxWidth="420" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="Feiertagsregion" />
+                                <TextBlock Text="{Binding HolidayPreviewText}" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,10,0,14" />
+                                <TextBlock Text="Eigene Feiertage" Style="{StaticResource FieldLabelTextStyle}" />
+                                <ListBox ItemsSource="{Binding CustomHolidayEntries}" SelectedItem="{Binding SelectedCustomHoliday, Mode=TwoWay}"
+                                         MinHeight="72" MaxHeight="140" Margin="0,0,0,10" AutomationProperties.Name="Eigene Feiertage" />
+                                <WrapPanel>
+                                    <TextBox Text="{Binding CustomHolidayDateText, UpdateSourceTrigger=PropertyChanged}" Width="150" Height="38" Margin="0,0,8,8"
+                                             ToolTip="Datum, z. B. 24.12.2026" AutomationProperties.Name="Datum eigener Feiertag" />
+                                    <TextBox Text="{Binding CustomHolidayName, UpdateSourceTrigger=PropertyChanged}" Width="240" Height="38" Margin="0,0,8,8"
+                                             ToolTip="Name, z. B. Betriebsferien" AutomationProperties.Name="Name eigener Feiertag" />
+                                    <Button Content="Hinzufügen" Command="{Binding AddCustomHolidayCommand}" Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,8" />
+                                    <Button Content="Ausgewählten entfernen" Command="{Binding RemoveCustomHolidayCommand}" Style="{StaticResource ActionButtonStyle}" Margin="0,0,0,8" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="Zuschläge &amp; Arbeitsgrenzen" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <TextBlock Text="Zuschläge in Prozent (Nacht 23–06 Uhr). Grenzen 0 = keine Grenze; Überschreitungen erscheinen als Warnung, nie als Blockade."
+                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,14" TextWrapping="Wrap" />
+                                <WrapPanel>
+                                    <StackPanel Margin="0,0,16,10"><TextBlock Text="Nacht %" Style="{StaticResource FieldLabelTextStyle}" /><TextBox Text="{Binding SurchargeNightPercent, UpdateSourceTrigger=PropertyChanged}" Width="100" Height="38" AutomationProperties.Name="Zuschlag Nacht Prozent" /></StackPanel>
+                                    <StackPanel Margin="0,0,16,10"><TextBlock Text="Wochenende %" Style="{StaticResource FieldLabelTextStyle}" /><TextBox Text="{Binding SurchargeWeekendPercent, UpdateSourceTrigger=PropertyChanged}" Width="100" Height="38" AutomationProperties.Name="Zuschlag Wochenende Prozent" /></StackPanel>
+                                    <StackPanel Margin="0,0,16,10"><TextBlock Text="Feiertag %" Style="{StaticResource FieldLabelTextStyle}" /><TextBox Text="{Binding SurchargeHolidayPercent, UpdateSourceTrigger=PropertyChanged}" Width="100" Height="38" AutomationProperties.Name="Zuschlag Feiertag Prozent" /></StackPanel>
+                                    <StackPanel Margin="0,0,16,10"><TextBlock Text="Max. Tage am Stück" Style="{StaticResource FieldLabelTextStyle}" /><TextBox Text="{Binding MaxConsecutiveDays, UpdateSourceTrigger=PropertyChanged}" Width="110" Height="38" AutomationProperties.Name="Max Tage am Stück" /></StackPanel>
+                                    <StackPanel Margin="0,0,16,10"><TextBlock Text="Max. Wochenstunden" Style="{StaticResource FieldLabelTextStyle}" /><TextBox Text="{Binding MaxWeeklyHours, UpdateSourceTrigger=PropertyChanged}" Width="110" Height="38" AutomationProperties.Name="Max Wochenstunden" /></StackPanel>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource SectionCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Auto-Besetzen: Prioritäten" Style="{StaticResource SectionHeaderTextStyle}" />
+                                <TextBlock Text="Gewichte 0–10 (0 = egal). Qualifikation als Pflicht blockiert unpassende Personen, sonst zählt sie nur über die Fairness mit."
+                                           Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,14" TextWrapping="Wrap" />
+                                <WrapPanel>
+                                    <StackPanel Margin="0,0,16,10"><TextBlock Text="Fairness" Style="{StaticResource FieldLabelTextStyle}" /><TextBox Text="{Binding AutoStaffFairnessWeight, UpdateSourceTrigger=PropertyChanged}" Width="90" Height="38" AutomationProperties.Name="Gewicht Fairness" /></StackPanel>
+                                    <StackPanel Margin="0,0,16,10"><TextBlock Text="Sollstunden" Style="{StaticResource FieldLabelTextStyle}" /><TextBox Text="{Binding AutoStaffTargetHoursWeight, UpdateSourceTrigger=PropertyChanged}" Width="90" Height="38" AutomationProperties.Name="Gewicht Sollstunden" /></StackPanel>
+                                    <StackPanel Margin="0,0,16,10"><TextBlock Text="Ruhezeit" Style="{StaticResource FieldLabelTextStyle}" /><TextBox Text="{Binding AutoStaffRestWeight, UpdateSourceTrigger=PropertyChanged}" Width="90" Height="38" AutomationProperties.Name="Gewicht Ruhezeit" /></StackPanel>
+                                    <CheckBox Content="Qualifikation ist Pflicht" IsChecked="{Binding AutoStaffQualificationRequired, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,14,0,10" />
                                 </WrapPanel>
                             </StackPanel>
                         </Border>

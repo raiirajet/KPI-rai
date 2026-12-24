@@ -30,6 +30,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
     [ObservableProperty] private string department = string.Empty;
     [ObservableProperty] private int workloadPercent = 100;
     [ObservableProperty] private double weeklyTargetHours = 40;
+    [ObservableProperty] private double hourlyRate;
     [ObservableProperty] private bool isActive = true;
     [ObservableProperty] private bool isEditorOpen;
     [ObservableProperty] private string statusMessage = string.Empty;
@@ -65,6 +66,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
         Department = value.Department;
         WorkloadPercent = value.WorkloadPercent;
         WeeklyTargetHours = value.WeeklyTargetHours;
+        HourlyRate = value.HourlyRate;
         IsActive = value.IsActive;
         IsEditorOpen = true;
         StatusMessage = string.Empty;
@@ -84,6 +86,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
         Department = "Produktion";
         WorkloadPercent = 100;
         WeeklyTargetHours = 40;
+        HourlyRate = 0;
         IsActive = true;
         IsEditorOpen = true;
         StatusMessage = string.Empty;
@@ -114,6 +117,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
         Department = string.Empty;
         WorkloadPercent = 100;
         WeeklyTargetHours = 40;
+        HourlyRate = 0;
         IsActive = true;
         IsEditorOpen = false;
         SkillEditorRows.Clear();
@@ -181,6 +185,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
         employee.Department = Department;
         employee.WorkloadPercent = WorkloadPercent;
         employee.WeeklyTargetHours = WeeklyTargetHours;
+        employee.HourlyRate = Math.Clamp(HourlyRate, 0, 1000);
         employee.IsActive = IsActive;
 
         db.SaveChanges();

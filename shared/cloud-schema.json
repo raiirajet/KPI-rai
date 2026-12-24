@@ -45,6 +45,12 @@
       "DeletedBy": {
         "type": "string",
         "nullable": true
+      },
+      "HourlyRate": {
+        "type": "number",
+        "nullable": false,
+        "optional": true,
+        "default": 0
       }
     }
   },
@@ -236,6 +242,18 @@
         "type": "number",
         "nullable": false,
         "integer": true
+      },
+      "Color": {
+        "type": "string",
+        "nullable": false,
+        "optional": true,
+        "default": ""
+      },
+      "ShortCode": {
+        "type": "string",
+        "nullable": false,
+        "optional": true,
+        "default": ""
       }
     }
   },

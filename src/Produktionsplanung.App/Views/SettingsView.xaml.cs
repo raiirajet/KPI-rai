@@ -103,15 +103,16 @@ public partial class SettingsView : UserControl, IUnsavedChangesAware
 
             root.Children.Add(CreateSectionTitle("DATEN & SICHERHEIT", "Datenschutz, Sicherung und Wiederherstellung"));
             var data = new WrapPanel { Margin = new Thickness(0, 8, 0, 24) };
-            data.Children.Add(CreateCard("💾", "Backup & Wiederherstellung", "Backups erstellen, aufbewahren und zurückspielen", "Einstellungen › Daten & Backup", () => ShowSettingsTab(2)));
-            data.Children.Add(CreateCard("🗑️", "Papierkorb", "Gelöschte Datensätze nachvollziehen und wiederherstellen", "Einstellungen › Papierkorb", () => ShowSettingsTab(5)));
-            data.Children.Add(CreateCard("🔐", "Sicherheit", "Recovery-Code und automatische Sitzungssperre", "Einstellungen › Sicherheit", () => ShowSettingsTab(4)));
+            data.Children.Add(CreateCard("💾", "Backup & Wiederherstellung", "Backups erstellen, aufbewahren und zurückspielen", "Einstellungen › Daten & Backup", () => ShowSettingsTab(3)));
+            data.Children.Add(CreateCard("🗑️", "Papierkorb", "Gelöschte Datensätze nachvollziehen und wiederherstellen", "Einstellungen › Papierkorb", () => ShowSettingsTab(6)));
+            data.Children.Add(CreateCard("🔐", "Sicherheit", "Recovery-Code und automatische Sitzungssperre", "Einstellungen › Sicherheit", () => ShowSettingsTab(5)));
             root.Children.Add(data);
 
             root.Children.Add(CreateSectionTitle("SYSTEM", "Export und persönliche Oberfläche"));
             var system = new WrapPanel { Margin = new Thickness(0, 8, 0, 4) };
-            system.Children.Add(CreateCard("📤", "Export", "CSV-Export und Exportverzeichnis", "Einstellungen › Export", () => ShowSettingsTab(3)));
-            system.Children.Add(CreateCard("🎨", "Benutzeroberfläche", "Persönliche Ansicht und Navigationsoptionen", "Einstellungen › Benutzeroberfläche", () => ShowSettingsTab(1)));
+            system.Children.Add(CreateCard("📤", "Export", "CSV-Export und Exportverzeichnis", "Einstellungen › Export", () => ShowSettingsTab(4)));
+            system.Children.Add(CreateCard("🎨", "Design & Benutzeroberfläche", "Firmenfarbe, Logo, Dunkelmodus, Schriftgrösse, Dichte", "Einstellungen › Benutzeroberfläche", () => ShowSettingsTab(1)));
+            system.Children.Add(CreateCard("📅", "Regeln & Feiertage", "Kanton/Region, Zuschläge, Arbeitsgrenzen, Auto-Besetzen", "Einstellungen › Regeln & Feiertage", () => ShowSettingsTab(2)));
             root.Children.Add(system);
         }
         else

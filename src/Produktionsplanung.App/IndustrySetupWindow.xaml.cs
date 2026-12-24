@@ -34,6 +34,9 @@ public partial class IndustrySetupWindow : Window
         RulesCriticalCheck.IsChecked = draft.Rules.MinimumStaffCritical;
         RulesHandoverCheck.IsChecked = draft.Rules.RequiresHandover;
         RulesRestHoursBox.Text = draft.Rules.RestHours.ToString("0.#", CultureInfo.CurrentCulture);
+        RulesHolidayRegionCombo.ItemsSource = HolidayCalendar.Regions;
+        RulesHolidayRegionCombo.SelectedItem = HolidayCalendar.Resolve(draft.Rules.HolidayRegion);
+        RulesAccentColorBox.Text = draft.Rules.AccentColor;
         if (draft.Stations.Count == 0)
             draft.Stations.Add(new SetupStationDraft());
         RefreshLists();
@@ -149,6 +152,9 @@ public partial class IndustrySetupWindow : Window
         if (double.TryParse(RulesRestHoursBox.Text.Replace(',', '.'),
                 NumberStyles.Float, CultureInfo.InvariantCulture, out var restHours))
             draft.Rules.RestHours = Math.Clamp(restHours, 0, 24);
+        if (RulesHolidayRegionCombo.SelectedItem is HolidayCalendar.Region region)
+            draft.Rules.HolidayRegion = region.Id;
+        draft.Rules.AccentColor = ThemeService.NormalizeHex(RulesAccentColorBox.Text);
         draft.EmployeeNamesText = skipEmployees ? string.Empty : EmployeeNamesBox.Text;
     }
 

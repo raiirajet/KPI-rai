@@ -150,6 +150,11 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
 
+                        <Button Content="↻ Rotation vorschlagen (fair)" Command="{Binding SuggestRotationCommand}"
+                                Style="{StaticResource ActionButtonStyle}" HorizontalAlignment="Left" Margin="0,0,0,8"
+                                ToolTip="Person mit den wenigsten Pikett-Einsätzen und längstem Abstand auswählen" />
+                        <TextBlock Text="{Binding RotationSuggestion}" TextWrapping="Wrap"
+                                   Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,12" />
                         <TextBlock Text="Person" Style="{StaticResource FieldLabelTextStyle}" />
                         <ComboBox ItemsSource="{Binding EmployeeOptions}"
                                   SelectedItem="{Binding SelectedEmployee}"

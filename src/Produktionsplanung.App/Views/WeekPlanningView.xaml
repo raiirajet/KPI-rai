@@ -54,7 +54,9 @@
                                 <Button Content="Mitarbeitende" Command="{Binding ShowEmployeesCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
                                 <Button Content="Stationen" Command="{Binding ShowStationsCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
                                 <Button Content="Rückgängig" Command="{Binding UndoLastCommand}" IsEnabled="{Binding CanUndo}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
-                                <Button Content="Vorwoche kopieren" Command="{Binding CopyPreviousWeekCommand}" Style="{StaticResource ActionButtonStyle}" />
+                                <Button Content="Vorwoche kopieren" Command="{Binding CopyPreviousWeekCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
+                                <Button Content="✨ Auto-Besetzen" Command="{Binding PreviewAutoStaffCommand}" Style="{StaticResource PrimaryActionButtonStyle}"
+                                        ToolTip="Vorschlag für offene Schichten erzeugen – erst Vorschau, dann übernehmen" />
                             </WrapPanel>
                         </Grid>
 
@@ -74,6 +76,23 @@
                                 <TextBlock Text="🗑 Entfernen" FontWeight="SemiBold" Foreground="{StaticResource DangerBrush}" />
                             </Border>
                         </WrapPanel>
+
+                        <Border Style="{StaticResource AlertCardStyle}" Background="{StaticResource InfoSoftBrush}"
+                                BorderBrush="{StaticResource InfoBorderBrush}" Margin="0,0,0,12"
+                                Visibility="{Binding HasAutoStaffPreview, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding AutoStaffSummary}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding AutoStaffPreviewLines}" Margin="0,8,0,8">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,3" /></DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <WrapPanel HorizontalAlignment="Right">
+                                    <Button Content="Vorschau verwerfen" Command="{Binding DiscardAutoStaffCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
+                                    <Button Content="Vorschläge übernehmen" Command="{Binding ApplyAutoStaffCommand}" Style="{StaticResource PrimaryActionButtonStyle}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
 
                         <TextBlock Text="Offene Schichten (ziehen zum Erstellen)" FontWeight="SemiBold" Margin="0,0,0,6" />
                         <ItemsControl ItemsSource="{Binding PaletteItems}" Margin="0,0,0,12">
@@ -108,6 +127,9 @@
                                             <StackPanel HorizontalAlignment="Center">
                                                 <TextBlock Text="{Binding Header}" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                                 <TextBlock Text="{Binding Text}" Foreground="{Binding StatusBrush}" HorizontalAlignment="Center" />
+                                                <TextBlock Text="{Binding HolidayText}" Foreground="{StaticResource PrimaryDarkBrush}" FontWeight="SemiBold"
+                                                           HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                                                           Visibility="{Binding HasHoliday, Converter={StaticResource BoolToVisibility}}" />
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>
@@ -136,6 +158,9 @@
                                                             DragOver="Cell_DragOver" DragLeave="Cell_DragLeave" Drop="Cell_Drop"
                                                             PreviewMouseLeftButtonDown="Cell_MouseDown" PreviewMouseLeftButtonUp="Cell_MouseUp">
                                                         <StackPanel>
+                                                            <TextBlock Text="{Binding HolidayText}" Foreground="{StaticResource PrimaryDarkBrush}"
+                                                                       FontWeight="SemiBold" TextWrapping="Wrap"
+                                                                       Visibility="{Binding HasHoliday, Converter={StaticResource BoolToVisibility}}" />
                                                             <TextBlock Text="{Binding AbsenceText}" Foreground="{StaticResource DangerBrush}"
                                                                        FontWeight="SemiBold" TextWrapping="Wrap"
                                                                        Visibility="{Binding HasAbsence, Converter={StaticResource BoolToVisibility}}" />

@@ -159,7 +159,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="RootGrid">
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="SidebarColumn" Width="260" />
             <ColumnDefinition Width="*" />
@@ -169,7 +169,12 @@
             <DockPanel Margin="14,14,14,12">
                 <Grid DockPanel.Dock="Top" Margin="0,0,0,14">
                     <Border x:Name="FullBrand" Background="White" CornerRadius="10" Padding="10,6">
-                        <views:BrandLogo HorizontalAlignment="Center" />
+                        <Grid>
+                            <views:BrandLogo x:Name="DefaultBrandLogo" HorizontalAlignment="Center" />
+                            <Image x:Name="CompanyLogoImage" Height="46" Stretch="Uniform"
+                                   HorizontalAlignment="Center" Visibility="Collapsed"
+                                   ToolTip="Eigenes Firmenlogo (Einstellungen → Benutzeroberfläche)" />
+                        </Grid>
                     </Border>
                     <Border x:Name="CompactBrand"
                             Width="48"

@@ -88,6 +88,43 @@ public partial class OnCallCalendarViewModel : ObservableObject
     [RelayCommand] private void SelectDay(OnCallDay? day) { if (day is not null) SelectedDay = day; }
     [RelayCommand] private void NewEntry() => SelectedEntry = null;
 
+    /// <summary>V13: faire Pikett-Rotation – nächste Person vorschlagen und auswählen.</summary>
+    [ObservableProperty] private string rotationSuggestion = string.Empty;
+
+    [RelayCommand]
+    private void SuggestRotation()
+    {
+        var forDate = SelectedDay?.Date.Date ?? DateTime.Today;
+        using var db = new AppDbContext();
+        var employees = db.Employees.AsNoTracking()
+            .Where(x => x.IsActive && !x.IsDeleted).ToList();
+        var onCall = db.PlanningAssignments.AsNoTracking().Include(x => x.Shift)
+            .Where(x => x.Date.Date <= forDate)
+            .AsEnumerable()
+            .Where(x => IndustryRules.IsOnCallShift(x.Shift?.Name))
+            .ToList();
+        var absences = db.Absences.AsNoTracking()
+            .Where(x => x.StartDate.Date <= forDate && x.EndDate.Date >= forDate)
+            .Select(x => x.EmployeeId).ToHashSet();
+        var candidates = employees.Select(e => new OnCallRotation.Candidate(
+            e.Id, $"{e.FirstName} {e.LastName}".Trim(),
+            onCall.Count(x => x.EmployeeId == e.Id),
+            onCall.Where(x => x.EmployeeId == e.Id).Select(x => (DateTime?)x.Date.Date).Max(),
+            absences.Contains(e.Id))).ToList();
+        var suggestion = OnCallRotation.Suggest(candidates, forDate);
+        if (suggestion is null)
+        {
+            RotationSuggestion = "Keine verfügbare Person für die Rotation (alle abwesend?).";
+            return;
+        }
+        SelectedEmployee = EmployeeOptions.FirstOrDefault(x => x.Id == suggestion.EmployeeId)
+                           ?? SelectedEmployee;
+        SelectedEntry = null;
+        RotationSuggestion = "Vorschlag Rotation: " + OnCallRotation.ReasonText(suggestion, forDate) +
+                             " Person ist ausgewählt – mit „Speichern“ übernehmen.";
+        StatusMessage = RotationSuggestion;
+    }
+
     [RelayCommand]
     private void Save()
     {
@@ -270,6 +307,14 @@ public partial class OnCallCalendarViewModel : ObservableObject
                          "Pikett-/Bereitschaftsdienst eingeplant.");
         foreach (var warning in OnCallCalendar.RestWarningsAfterOnCall(entries, ruleAssignments))
             Warnings.Add(warning);
+        var settings = AppSettingsService.Load();
+        foreach (var day in days.Where(x => x.IsInMonth))
+        {
+            var holiday = HolidayCalendar.On(settings.HolidayRegion, settings.CustomHolidays, day.Date);
+            if (holiday is not null)
+                Warnings.Add($"🎉 {day.Date:dd.MM.} {holiday.Name}" +
+                             (day.HasGap ? " – Feiertag ohne Pikett!" : " (Feiertag)."));
+        }
         if (Warnings.Count == 0)
             Warnings.Add("Keine Pikett-Warnungen ✓");
 

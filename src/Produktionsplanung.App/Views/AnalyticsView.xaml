@@ -211,6 +211,7 @@
                                 <DataGridTextColumn Header="Soll" Binding="{Binding TargetHoursText}" Width="85" />
                                 <DataGridTextColumn Header="Geplant" Binding="{Binding PlannedHoursText}" Width="85" />
                                 <DataGridTextColumn Header="Differenz" Binding="{Binding DifferenceText}" Width="90" />
+                                <DataGridTextColumn Header="Zuschläge (Nacht/WE/Feiertag)" Binding="{Binding SurchargeText}" Width="2*" />
                                 <DataGridTextColumn Header="Abwesenheitstage" Binding="{Binding AbsenceDays}" Width="115" />
                                 <DataGridTemplateColumn Header="Planabdeckung" Width="150">
                                     <DataGridTemplateColumn.CellTemplate>

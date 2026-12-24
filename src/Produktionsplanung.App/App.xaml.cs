@@ -13,6 +13,7 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         AppPaths.InitializeStorageMode(e.Args);
+        ThemeService.ApplyCurrent();
         FirebaseCompanyClient.RestoreSession();
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, args) =>
         { if (sender is Window window && ReferenceEquals(args.OriginalSource, window)) CloudEditBaseline.Attach(window); }));

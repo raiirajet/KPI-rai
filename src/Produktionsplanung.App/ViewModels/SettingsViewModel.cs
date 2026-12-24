@@ -465,6 +465,7 @@ public partial class SettingsViewModel : ObservableObject
         settings.IncludeUtf8Bom = IncludeUtf8Bom;
         settings.AutoLockEnabled = AutoLockEnabled;
         settings.AutoLockMinutes = AutoLockMinutes;
+        SaveCustomization(settings);
         return settings;
     }
 
@@ -484,6 +485,7 @@ public partial class SettingsViewModel : ObservableObject
         IncludeUtf8Bom = settings.IncludeUtf8Bom;
         AutoLockEnabled = settings.AutoLockEnabled;
         AutoLockMinutes = AutoLockOptions.Contains(settings.AutoLockMinutes) ? settings.AutoLockMinutes : 30;
+        LoadCustomization(settings);
     }
 
     private void LoadRecycleBin()
