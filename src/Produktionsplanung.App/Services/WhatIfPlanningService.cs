@@ -13,8 +13,8 @@ public static class WhatIfPlanningService
     public static WhatIfResult SimulateStaffingGap(DateTime date, int workstationId, int shiftId)
     {
         using var db = new AppDbContext();
-        var workstation = db.Workstations.AsNoTracking().FirstOrDefault(x => x.Id == workstationId);
-        var shift = db.Shifts.AsNoTracking().FirstOrDefault(x => x.Id == shiftId);
+        var workstation = IndustryScope.Visible(db.Workstations).AsNoTracking().FirstOrDefault(x => x.Id == workstationId);
+        var shift = IndustryScope.Visible(db.Shifts).AsNoTracking().FirstOrDefault(x => x.Id == shiftId);
         if (workstation is null || shift is null)
             return WhatIfResult.Invalid("Arbeitsplatz oder Schicht existiert nicht mehr.");
 
@@ -58,8 +58,8 @@ public static class WhatIfPlanningService
 
         using var db = new AppDbContext();
         var employee = db.Employees.AsNoTracking().FirstOrDefault(x => x.Id == employeeId && x.IsActive);
-        var workstation = db.Workstations.AsNoTracking().FirstOrDefault(x => x.Id == workstationId && x.IsActive);
-        var shift = db.Shifts.AsNoTracking().FirstOrDefault(x => x.Id == shiftId);
+        var workstation = IndustryScope.Visible(db.Workstations).AsNoTracking().FirstOrDefault(x => x.Id == workstationId && x.IsActive);
+        var shift = IndustryScope.Visible(db.Shifts).AsNoTracking().FirstOrDefault(x => x.Id == shiftId);
         if (employee is null || workstation is null || shift is null)
             return WhatIfApplyResult.Rejected("Mitarbeiter, Arbeitsplatz oder Schicht existiert nicht mehr bzw. ist nicht aktiv.");
 

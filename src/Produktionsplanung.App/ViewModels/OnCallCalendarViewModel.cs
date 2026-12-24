@@ -79,8 +79,8 @@ public partial class OnCallCalendarViewModel : ObservableObject
                               ?? SelectedWorkstation;
     }
 
-    [RelayCommand] private void PreviousMonth() => MonthAnchor = MonthAnchor.AddMonths(-1);
-    [RelayCommand] private void NextMonth() => MonthAnchor = MonthAnchor.AddMonths(1);
+    [RelayCommand] private void PreviousMonth() => MonthAnchor = IndustryScope.AddMonthsSafe(MonthAnchor, -1);
+    [RelayCommand] private void NextMonth() => MonthAnchor = IndustryScope.AddMonthsSafe(MonthAnchor, 1);
     [RelayCommand]
     private void CurrentMonth() =>
         MonthAnchor = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -98,10 +98,14 @@ public partial class OnCallCalendarViewModel : ObservableObject
         using var db = new AppDbContext();
         var employees = db.Employees.AsNoTracking()
             .Where(x => x.IsActive && !x.IsDeleted).ToList();
+        var visibleStationIds = IndustryScope.Visible(db.Workstations)
+            .Select(x => x.Id).ToHashSet();
         var onCall = db.PlanningAssignments.AsNoTracking().Include(x => x.Shift)
             .Where(x => x.Date.Date <= forDate)
             .AsEnumerable()
-            .Where(x => IndustryRules.IsOnCallShift(x.Shift?.Name))
+            .Where(x => visibleStationIds.Contains(x.WorkstationId)
+                        && IndustryScope.IsVisible(x.Shift)
+                        && IndustryRules.IsOnCallShift(x.Shift?.Name))
             .ToList();
         var absences = db.Absences.AsNoTracking()
             .Where(x => x.StartDate.Date <= forDate && x.EndDate.Date >= forDate)
@@ -139,7 +143,7 @@ public partial class OnCallCalendarViewModel : ObservableObject
 
         var date = SelectedDay.Date.Date;
         using var db = new AppDbContext();
-        var shift = db.Shifts.AsNoTracking().FirstOrDefault(x => x.Id == SelectedShift.Id);
+        var shift = IndustryScope.Visible(db.Shifts).AsNoTracking().FirstOrDefault(x => x.Id == SelectedShift.Id);
         if (shift is null) { Load(); StatusMessage = "Die gewählte Schicht existiert nicht mehr."; return; }
 
         var start = date + shift.StartTime;
@@ -222,8 +226,8 @@ public partial class OnCallCalendarViewModel : ObservableObject
             .Where(x => x.IsActive && !x.IsDeleted)
             .OrderBy(x => x.LastName).ThenBy(x => x.FirstName)
             .ToList();
-        var shifts = db.Shifts.AsNoTracking().OrderBy(x => x.Name).ToList();
-        var workstations = db.Workstations.AsNoTracking()
+        var shifts = IndustryScope.Visible(db.Shifts).AsNoTracking().OrderBy(x => x.Name).ToList();
+        var workstations = IndustryScope.Visible(db.Workstations).AsNoTracking()
             .Where(x => x.IsActive).ToList();
         var sortedWorkstations = WorkstationHierarchy.SortTree(workstations);
         WorkstationHierarchy.Annotate(sortedWorkstations);
@@ -266,7 +270,9 @@ public partial class OnCallCalendarViewModel : ObservableObject
             .Include(x => x.Employee).Include(x => x.Shift).Include(x => x.Workstation)
             .Where(x => x.Date.Date >= rangeStart.Date && x.Date.Date <= rangeEnd.Date)
             .ToList()
-            .Where(x => allowedWorkstations is null || allowedWorkstations.Contains(x.WorkstationId))
+            .Where(x => workstations.Any(w => w.Id == x.WorkstationId)
+                        && IndustryScope.IsVisible(x.Shift)
+                        && (allowedWorkstations is null || allowedWorkstations.Contains(x.WorkstationId)))
             .ToList();
 
         var entries = assignments

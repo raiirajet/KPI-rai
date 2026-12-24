@@ -27,6 +27,8 @@ function validateRecord(record) {
   if (record.kind === 'Workstation' && record.data.RestHours !== undefined && (record.data.RestHours < 0 || record.data.RestHours > 24)) throw new CloudError(400, 'Ungültige Ruhezeit.');
   if (record.kind === 'Employee' && record.data.HourlyRate !== undefined && (record.data.HourlyRate < 0 || record.data.HourlyRate > 1000)) throw new CloudError(400, 'Ungültiger Stundensatz.');
   if (record.kind === 'Shift' && record.data.ShortCode !== undefined && String(record.data.ShortCode).length > 24) throw new CloudError(400, 'Kurzzeichen zu lang.');
+  // V16 Branchenzugehörigkeit: optional (ältere Clients), wenn vorhanden nur bekannte Werte.
+  if (['Qualification','Shift','Workstation'].includes(record.kind) && record.data.IndustryProfileId !== undefined && record.data.IndustryProfileId !== null && !['produktion','spital','buero','alle'].includes(record.data.IndustryProfileId)) throw new CloudError(400, 'Ungültige Branchenzugehörigkeit.');
   if (record.kind === 'Workstation' && record.data.OperatingDaysMask !== undefined && (record.data.OperatingDaysMask < 0 || record.data.OperatingDaysMask > 127)) throw new CloudError(400, 'Ungültige Betriebstage.');
   if (record.kind === 'Workstation' && record.data.ParentWorkstationId === record.id) throw new CloudError(400, 'Ein Arbeitsplatz kann nicht sein eigener übergeordneter Arbeitsplatz sein.');
   if (record.kind === 'ShiftHandover' && (!['Normal','Hoch','Kritisch'].includes(record.data.Priority) || !['Offen','Bestätigt','Erledigt'].includes(record.data.Status))) throw new CloudError(400, 'Ungültiger Übergabestatus.');

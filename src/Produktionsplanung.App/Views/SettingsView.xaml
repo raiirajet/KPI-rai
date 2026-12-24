@@ -31,7 +31,7 @@
                         <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,14">
                             <StackPanel>
                                 <TextBlock Text="Branchenprofil – jederzeit wechseln (Admin)" Style="{StaticResource SectionHeaderTextStyle}" />
-                                <TextBlock Text="Nur Anzeige, Begriffe und sichtbare Module ändern sich – alle Daten bleiben erhalten. Der Wechsel wirkt sofort, auch oben in der Kopfzeile. Produktionsmodule werden bei Spital und Büro nur ausgeblendet."
+                                <TextBlock Text="Begriffe, Module und Listen folgen der Branche: Qualifikationen, Schichten und Arbeitsplätze anderer Branchen werden ausgeblendet, aber nicht gelöscht. Der Wechsel wirkt sofort."
                                            Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,6" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ActiveProfileText}" FontWeight="SemiBold" Margin="0,0,0,12" />
                                 <UniformGrid Columns="3">
@@ -367,7 +367,7 @@
                         <Border Style="{StaticResource SectionCardStyle}">
                             <StackPanel>
                                 <TextBlock Text="CSV-Export" Style="{StaticResource SectionHeaderTextStyle}" />
-                                <TextBlock Text="Der Komplett-Export erstellt getrennte CSV-Dateien für Mitarbeiter, Skills, Arbeitsplätze, Schichten, Abwesenheiten, Planung, Produktionsaufträge, Ist-Produktion/OEE und Stillstände."
+                                <TextBlock Text="Der Export erstellt getrennte CSV-Dateien für die aktive Branche (Mitarbeiter, Skills, Arbeitsplätze, Schichten, Abwesenheiten, Planung; in der Produktion zusätzlich Aufträge, Ist-Produktion/OEE und Stillstände)."
                                            Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,16" />
 
                                 <Grid Margin="0,0,0,12">

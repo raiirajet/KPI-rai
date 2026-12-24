@@ -33,7 +33,7 @@ public partial class SkillMatrixViewModel : ObservableObject
     public void Load()
     {
         using var db = new AppDbContext();
-        var qualifications = db.Qualifications.AsNoTracking().OrderBy(x => x.Name).ToList();
+        var qualifications = IndustryScope.Visible(db.Qualifications).AsNoTracking().OrderBy(x => x.Name).ToList();
         var employees = db.Employees.AsNoTracking()
             .Where(x => x.IsActive)
             .Include(x => x.Qualifications)
@@ -80,14 +80,14 @@ public partial class SkillMatrixViewModel : ObservableObject
         }
 
         using var db = new AppDbContext();
-        if (db.Qualifications.Any(x => x.Name.ToLower() == name.ToLower()))
+        if (IndustryScope.Visible(db.Qualifications).Any(x => x.Name.ToLower() == name.ToLower()))
         {
             MessageBox.Show("Diese Qualifikation existiert bereits.", "Qualifikation",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        db.Qualifications.Add(new Qualification { Name = name });
+        db.Qualifications.Add(new Qualification { Name = name, IndustryProfileId = IndustryScope.CurrentId });
         db.SaveChanges();
         NewQualificationName = string.Empty;
         Load();
@@ -105,7 +105,7 @@ public partial class SkillMatrixViewModel : ObservableObject
         using var db = new AppDbContext();
         var qualificationId = SelectedQualification.Id;
 
-        var workstations = db.Workstations.Where(x => x.RequiredQualificationId == qualificationId).ToList();
+        var workstations = IndustryScope.Visible(db.Workstations).Where(x => x.RequiredQualificationId == qualificationId).ToList();
         foreach (var workstation in workstations)
         {
             workstation.RequiredQualificationId = null;
@@ -120,7 +120,8 @@ public partial class SkillMatrixViewModel : ObservableObject
 
         var links = db.EmployeeQualifications.Where(x => x.QualificationId == qualificationId);
         db.EmployeeQualifications.RemoveRange(links);
-        var qualification = db.Qualifications.First(x => x.Id == qualificationId);
+        var qualification = IndustryScope.Visible(db.Qualifications).FirstOrDefault(x => x.Id == qualificationId);
+        if (qualification is null) { SelectedQualification = null; Load(); return; }
         RecycleBinService.ArchiveDeletion(db, qualification, qualification.Id.ToString(), $"Qualifikation {qualification.Name}");
         db.Qualifications.Remove(qualification);
         db.SaveChanges();

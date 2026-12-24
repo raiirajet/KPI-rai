@@ -219,6 +219,15 @@ public static class IndustryProfileService
     public static bool NeedsSetup(AppSettings settings) => settings.IndustrySetupCompleted == false;
 
     /// <summary>
+    /// V16: Produktions-Demo-Daten nur, wenn die Einrichtung abgeschlossen
+    /// ist und das Profil Produktion aktiv ist. Vor der Branchenwahl
+    /// (frische Installation, Assistent offen) wird nichts geseedet.
+    /// </summary>
+    public static bool ShouldSeedProductionDemo(AppSettings settings) =>
+        !NeedsSetup(settings) &&
+        IndustryProfiles.Resolve(settings.IndustryProfile).Id == IndustryProfiles.ProductionId;
+
+    /// <summary>
     /// Wechselt das aktive Branchenprofil sofort und speichert es. Nur Anzeige,
     /// Begriffe und Module ändern sich – keine Daten werden angefasst, der
     /// Wechsel ist jederzeit verlustfrei umkehrbar. Liefert das bisherige Profil.
@@ -263,7 +272,10 @@ public static class IndustryProfileService
         using var db = new AppDbContext();
         var created = new List<string>();
 
-        var existingQualifications = db.Qualifications.AsNoTracking()
+        // V16: Eindeutigkeit pro Branche – gleiche Namen in anderen
+        // Branchen blockieren die Vorlage nicht und werden nicht verändert.
+        var existingQualifications = IndustryScope.Visible(db.Qualifications, profile.Id)
+            .AsNoTracking()
             .Select(x => x.Name)
             .ToList()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -272,12 +284,12 @@ public static class IndustryProfileService
         {
             if (!existingQualifications.Add(name))
                 continue;
-            db.Qualifications.Add(new Qualification { Name = name });
+            db.Qualifications.Add(new Qualification { Name = name, IndustryProfileId = profile.Id });
             qualificationsCreated++;
             created.Add(name);
         }
 
-        var shiftsByName = db.Shifts
+        var shiftsByName = IndustryScope.Visible(db.Shifts, profile.Id)
             .ToList()
             .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
@@ -288,6 +300,7 @@ public static class IndustryProfileService
                 continue;
             var shift = new Shift
             {
+                IndustryProfileId = profile.Id,
                 Name = template.Name,
                 StartTime = template.StartTime,
                 EndTime = template.EndTime,
@@ -304,7 +317,7 @@ public static class IndustryProfileService
 
         // Bestehende Arbeitsplätze (getrackt), damit Beispiel-Hierarchien auch
         // dann verknüpft werden, wenn Eltern/Kinder schon vorhanden sind.
-        var workstationsByName = db.Workstations
+        var workstationsByName = IndustryScope.Visible(db.Workstations, profile.Id)
             .ToList()
             .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
@@ -334,6 +347,7 @@ public static class IndustryProfileService
 
             var workstation = new Workstation
             {
+                IndustryProfileId = profile.Id,
                 Name = template.Name,
                 Area = template.Area,
                 Type = template.Type,

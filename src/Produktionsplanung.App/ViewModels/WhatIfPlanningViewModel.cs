@@ -28,7 +28,7 @@ public partial class WhatIfPlanningViewModel : ObservableObject
     public WhatIfPlanningViewModel()
     {
         using var db = new AppDbContext();
-        foreach (var workstation in db.Workstations.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name))
+        foreach (var workstation in IndustryScope.Visible(db.Workstations).AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name))
             Workstations.Add(workstation);
         SelectedWorkstation = Workstations.FirstOrDefault();
     }

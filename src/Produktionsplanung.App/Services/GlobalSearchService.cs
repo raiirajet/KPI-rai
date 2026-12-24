@@ -33,6 +33,9 @@ internal static class GlobalSearchService
     {
         Entry("🏠", "Dashboard", "Übersicht und aktuelle Hinweise", "Navigation", "Übersicht & Planung › Dashboard", "dashboard", keywords: "start übersicht home"),
         Entry("📅", "Planung", "Tag, Woche und Monat planen", "Navigation", "Übersicht & Planung › Planung", "planning", planner: true, keywords: "kalender personalplanung wochenplanung tagesplanung"),
+        Entry("🗓️", "Tagesplanung / Dienstplan Tag", "Einsätze eines Tages verteilen (Drag & Drop, Auto-Besetzen)", "Navigation", "Planung › Tagesplanung", "dayplanning", planner: true, keywords: "tagesplanung dienstplan tag einsätze auto besetzen"),
+        Entry("🗓️", "Wochenplanung / Dienstplan Woche", "Einsätze der Woche verteilen (Drag & Drop)", "Navigation", "Planung › Wochenplanung", "weekplanning", planner: true, keywords: "wochenplanung dienstplan woche einsätze"),
+        Entry("📟", "Pikett-Kalender", "Pikett- und Bereitschaftsdienste (nur Spital)", "Navigation", "Planung › Pikett-Kalender", "oncall", planner: true, keywords: "pikett bereitschaft spital nacht"),
         Entry("🧪", "What-if-Simulation", "Personalengpässe ohne direkte Planänderung simulieren", "Navigation", "Übersicht & Planung › What-if-Simulation", "whatif", planner: true, keywords: "simulation alternative personal engpass vorschlag"),
         Entry("🕒", "Arbeitszeit / Betrieb", "Arbeitszeiten und Betriebstage", "Navigation", "Übersicht & Planung › Arbeitszeit / Betrieb", "worktime", planner: true, keywords: "arbeitszeit betrieb kalender sollzeit"),
         Entry("📆", "Abwesenheiten", "Ferien, Krankheit und sonstige Abwesenheiten", "Navigation", "Übersicht & Planung › Abwesenheiten", "absences", planner: true, keywords: "ferien krank urlaub absence"),
@@ -66,6 +69,13 @@ internal static class GlobalSearchService
         var results = new List<(GlobalSearchResult Result, int Score)>();
         foreach (var item in Catalog)
         {
+            // V16: Produktionsmodule/Pikett nur in der passenden Branche.
+            if (item.Result.AreaKey is "orders" or "cockpit" or "actual" or "batches" or "articles"
+                && !IndustryProfiles.Current.ShowProductionModules)
+                continue;
+            if (item.Result.AreaKey == "oncall"
+                && IndustryProfiles.Current.Id != IndustryProfiles.HospitalId)
+                continue;
             if (item.AdminOnly && !SessionService.IsAdministrator)
                 continue;
             if (item.PlannerOnly && !SessionService.IsPlannerOrAdmin)
@@ -124,13 +134,15 @@ internal static class GlobalSearchService
                     SearchKeywords: subtitle), term);
             }
 
-            var articles = db.ArticleMasters.AsNoTracking()
-                .Where(x => EF.Functions.Like(x.ArticleNumber, pattern) ||
-                            EF.Functions.Like(x.Name, pattern) ||
-                            (x.Notes != null && EF.Functions.Like(x.Notes, pattern)))
-                .OrderBy(x => x.ArticleNumber)
-                .Take(5)
-                .ToList();
+            var articles = IndustryProfiles.Current.ShowProductionModules
+                ? db.ArticleMasters.AsNoTracking()
+                    .Where(x => EF.Functions.Like(x.ArticleNumber, pattern) ||
+                                EF.Functions.Like(x.Name, pattern) ||
+                                (x.Notes != null && EF.Functions.Like(x.Notes, pattern)))
+                    .OrderBy(x => x.ArticleNumber)
+                    .Take(5)
+                    .ToList()
+                : new List<Produktionsplanung.App.Models.ArticleMaster>();
 
             foreach (var article in articles)
             {
@@ -144,7 +156,7 @@ internal static class GlobalSearchService
                     SearchKeywords: $"{article.ArticleNumber} {article.Name} {article.Notes}"), term);
             }
 
-            var workstations = db.Workstations.AsNoTracking()
+            var workstations = IndustryScope.Visible(db.Workstations).AsNoTracking()
                 .Where(x => EF.Functions.Like(x.Name, pattern) || EF.Functions.Like(x.Area, pattern))
                 .OrderBy(x => x.Name)
                 .Take(5)
@@ -160,7 +172,7 @@ internal static class GlobalSearchService
                     SearchKeywords: $"{workstation.Name} {workstation.Area}"), term);
             }
 
-            var qualifications = db.Qualifications.AsNoTracking()
+            var qualifications = IndustryScope.Visible(db.Qualifications).AsNoTracking()
                 .Where(x => EF.Functions.Like(x.Name, pattern))
                 .OrderBy(x => x.Name)
                 .Take(4)
@@ -175,15 +187,17 @@ internal static class GlobalSearchService
                     SearchKeywords: $"{qualification.Name} skill qualifikation"), term);
             }
 
-            var orders = db.ProductionOrders.AsNoTracking()
-                .Where(x => EF.Functions.Like(x.OrderNumber, pattern) ||
-                            EF.Functions.Like(x.Product, pattern) ||
-                            EF.Functions.Like(x.ArticleNumber, pattern) ||
-                            EF.Functions.Like(x.BatchNumber, pattern) ||
-                            (x.Description != null && EF.Functions.Like(x.Description, pattern)))
-                .OrderByDescending(x => x.PlannedDate)
-                .Take(6)
-                .ToList();
+            var orders = IndustryProfiles.Current.ShowProductionModules
+                ? db.ProductionOrders.AsNoTracking()
+                    .Where(x => EF.Functions.Like(x.OrderNumber, pattern) ||
+                                EF.Functions.Like(x.Product, pattern) ||
+                                EF.Functions.Like(x.ArticleNumber, pattern) ||
+                                EF.Functions.Like(x.BatchNumber, pattern) ||
+                                (x.Description != null && EF.Functions.Like(x.Description, pattern)))
+                    .OrderByDescending(x => x.PlannedDate)
+                    .Take(6)
+                    .ToList()
+                : new List<Produktionsplanung.App.Models.ProductionOrder>();
 
             foreach (var order in orders)
             {
@@ -201,14 +215,16 @@ internal static class GlobalSearchService
         }
         else
         {
-            var completedBatches = db.ProductionOrders.AsNoTracking()
-                .Where(x => x.Status == "Abgeschlossen" &&
-                            (EF.Functions.Like(x.BatchNumber, pattern) ||
-                             EF.Functions.Like(x.OrderNumber, pattern) ||
-                             EF.Functions.Like(x.Product, pattern)))
-                .OrderByDescending(x => x.CompletedAtUtc)
-                .Take(5)
-                .ToList();
+            var completedBatches = IndustryProfiles.Current.ShowProductionModules
+                ? db.ProductionOrders.AsNoTracking()
+                    .Where(x => x.Status == "Abgeschlossen" &&
+                                (EF.Functions.Like(x.BatchNumber, pattern) ||
+                                 EF.Functions.Like(x.OrderNumber, pattern) ||
+                                 EF.Functions.Like(x.Product, pattern)))
+                    .OrderByDescending(x => x.CompletedAtUtc)
+                    .Take(5)
+                    .ToList()
+                : new List<Produktionsplanung.App.Models.ProductionOrder>();
 
             foreach (var order in completedBatches)
             {

@@ -90,6 +90,26 @@ public partial class DashboardViewModel : ObservableObject
     [ObservableProperty] private string firstStepsTitle = "Erste Schritte";
     [ObservableProperty] private string conflictSubtitle = string.Empty;
 
+    // Branchen-Texte ohne fremde Begriffe (V16).
+    public string StaffingHint => IndustryProfiles.Current.Id switch
+    {
+        IndustryProfiles.HospitalId => "Station aufklappen für Zimmer und Betten darunter. Zahlen zählen den ganzen Teilbaum, Problem-Ebenen sind standardmässig offen.",
+        IndustryProfiles.OfficeId => "Team aufklappen für Arbeitsplätze und Räume darunter. Zahlen zählen den ganzen Teilbaum, Problem-Ebenen sind standardmässig offen.",
+        _ => "Linie aufklappen für Maschinen und Anlagen darunter. Zahlen zählen den ganzen Teilbaum, Problem-Ebenen sind standardmässig offen."
+    };
+    public string EmptyStaffingText =>
+        $"Noch keine {StationSetup.RootLabel(IndustryProfiles.Current.Id)} vorhanden. Erstellen Sie die erste Einheit mit Ihren eigenen Vorgaben.";
+    public string CreateStationLabel =>
+        $"{StationSetup.RootLabel(IndustryProfiles.Current.Id)} erstellen";
+    public string MoreSectionsHeader => ShowProductionModules
+        ? "Mehr anzeigen: Produktion, Chargen, Aufträge und Datensicherung"
+        : "Mehr anzeigen: Übergaben, Abwesenheiten und Datensicherung";
+    /// <summary>Rollen-Hinweis: Planungs-Buttons nur für Planer/Admin (V16).</summary>
+    public bool CanPlan => SessionService.IsPlannerOrAdmin;
+    public string RoleHint => CanPlan
+        ? string.Empty
+        : "Nur Ansicht: Planen und Ändern ist Planern und Administratoren vorbehalten.";
+
     /// <summary>„Nur Probleme“ in den Besetzungslisten; im Dashboard standardmässig an.</summary>
     [ObservableProperty] private bool onlyProblems = true;
     private bool onlyProblemsInitialized;
@@ -338,7 +358,8 @@ public partial class DashboardViewModel : ObservableObject
         HeaderLine = $"{today:dddd, dd.MM.yyyy} · {profile.DisplayName}";
 
         using var db = new AppDbContext();
-        ProductionScheduleService.EnsureMissingRunSlots(db);
+        if (ShowProductionModules)
+            ProductionScheduleService.EnsureMissingRunSlots(db);
 
         var activeEmployeeIds = db.Employees.AsNoTracking()
             .Where(x => x.IsActive)
@@ -352,7 +373,10 @@ public partial class DashboardViewModel : ObservableObject
             .ToList();
 
         var plannedEmployeeIds = db.PlanningAssignments.AsNoTracking()
+            .Include(x => x.Workstation)
             .Where(x => x.Date.Date == today)
+            .ToList()
+            .Where(x => IndustryScope.IsVisible(x.Workstation.IndustryProfileId))
             .Select(x => x.EmployeeId)
             .Distinct()
             .ToList();
@@ -362,7 +386,9 @@ public partial class DashboardViewModel : ObservableObject
         AvailableEmployees = Math.Max(0, ActiveEmployees - AbsentEmployees);
         PlannedEmployees = plannedEmployeeIds.Count(x => activeEmployeeIds.Contains(x));
 
-        var runSlots = db.ProductionRunSlots.AsNoTracking()
+        var runSlots = !ShowProductionModules
+            ? new List<ProductionRunSlot>()
+            : db.ProductionRunSlots.AsNoTracking()
             .Include(x => x.Shift)
             .Include(x => x.ProductionOrder)
                 .ThenInclude(x => x.Workstation)
@@ -374,12 +400,17 @@ public partial class DashboardViewModel : ObservableObject
             .ToList();
 
         OrdersToday = runSlots.Select(x => x.ProductionOrderId).Distinct().Count();
-        RunningOrders = db.ProductionOrders.Count(x => x.Status == "Läuft");
+        RunningOrders = ShowProductionModules
+            ? db.ProductionOrders.Count(x => x.Status == "Läuft") : 0;
         var utcStart = today.ToUniversalTime();
         var utcEnd = today.AddDays(1).ToUniversalTime();
-        CompletedOrdersToday = db.ProductionOrders.Count(x => x.Status == "Abgeschlossen" && x.CompletedAtUtc >= utcStart && x.CompletedAtUtc < utcEnd);
+        CompletedOrdersToday = ShowProductionModules
+            ? db.ProductionOrders.Count(x => x.Status == "Abgeschlossen" && x.CompletedAtUtc >= utcStart && x.CompletedAtUtc < utcEnd)
+            : 0;
 
-        var coverage = ProductionOrderCoverageService.Load(today, today);
+        var coverage = ShowProductionModules
+            ? ProductionOrderCoverageService.Load(today, today)
+            : new List<ProductionOrderCoverageRow>();
         UnderstaffedOrders = coverage.Count(x => x.CoverageStatus == "Unterbesetzt");
 
         // Besetzungs-Baum einmal aggregieren: Grundlage für die
@@ -421,11 +452,17 @@ public partial class DashboardViewModel : ObservableObject
             PersonnelCoveragePercent = DashboardOverview.RootCoveragePercent(rootAggregates);
         }
 
-        OpenHandovers = db.ShiftHandovers.Count(x => x.Status != "Erledigt");
-        CriticalHandovers = db.ShiftHandovers.Count(
-            x => x.Status != "Erledigt" && x.Priority == "Kritisch");
+        var visibleHandovers = db.ShiftHandovers.AsNoTracking()
+            .Include(x => x.Workstation)
+            .Where(x => x.Status != "Erledigt")
+            .ToList()
+            .Where(x => x.Workstation is null ||
+                        IndustryScope.IsVisible(x.Workstation.IndustryProfileId))
+            .ToList();
+        OpenHandovers = visibleHandovers.Count;
+        CriticalHandovers = visibleHandovers.Count(x => x.Priority == "Kritisch");
 
-        var allWorkstations = db.Workstations.AsNoTracking().ToList();
+        var allWorkstations = IndustryScope.Visible(db.Workstations).AsNoTracking().ToList();
         var pathLookup = WorkstationHierarchy.BuildPathLookup(allWorkstations);
         var rootLookup = WorkstationHierarchy.BuildRootLookup(allWorkstations);
         UpdateBackupStatus();
@@ -468,10 +505,13 @@ public partial class DashboardViewModel : ObservableObject
     {
         var preferences = AppSettingsService.LoadCurrentUserPreferences();
         var state = FirstSteps.Build(
-            hasStations: db.Workstations.Any(x => x.ParentWorkstationId == null && x.IsActive),
+            hasStations: IndustryScope.Visible(db.Workstations).Any(x => x.ParentWorkstationId == null && x.IsActive),
             hasEmployees: db.Employees.Any(x => x.IsActive),
-            hasShifts: db.Shifts.Any(),
-            hasAssignments: db.PlanningAssignments.Any(),
+            hasShifts: IndustryScope.Visible(db.Shifts).Any(),
+            hasAssignments: db.PlanningAssignments.AsNoTracking()
+                .Include(x => x.Workstation)
+                .AsEnumerable()
+                .Any(x => IndustryScope.IsVisible(x.Workstation.IndustryProfileId)),
             dismissed: preferences.FirstStepsDismissed,
             rootLabel: StationSetup.RootLabel(profile.Id));
         FirstStepItems.Clear();
@@ -556,6 +596,8 @@ public partial class DashboardViewModel : ObservableObject
             .Include(x => x.Workstation)
             .Include(x => x.Shift)
             .Where(x => x.Date.Date == today && activeEmployeeIds.Contains(x.EmployeeId))
+            .ToList()
+            .Where(x => IndustryScope.IsVisible(x.Workstation.IndustryProfileId))
             .ToList();
 
         foreach (var assignment in todayAssignments)
@@ -662,6 +704,9 @@ public partial class DashboardViewModel : ObservableObject
             .Where(x => x.Status != "Erledigt" && x.Priority == "Kritisch")
             .OrderBy(x => x.HandoverDate)
             .ThenBy(x => x.CreatedAtUtc)
+            .ToList()
+            .Where(x => x.Workstation is null ||
+                        IndustryScope.IsVisible(x.Workstation.IndustryProfileId))
             .Take(8)
             .ToList();
 
@@ -684,11 +729,18 @@ public partial class DashboardViewModel : ObservableObject
         // Ruhezeit (Spital), Homeoffice-Anteil (Büro). Nur Warnungen. Die
         // selbst definierten Stations-Vorgaben (Pikett nötig, kritisch,
         // Ruhezeit, Betriebstage) steuern die Prüfung je Station.
-        var stationSettings = db.Workstations.AsNoTracking()
+        var stationSettings = IndustryScope.Visible(db.Workstations).AsNoTracking()
             .Where(x => x.ParentWorkstationId == null)
             .ToDictionary(x => x.Id);
-        var shiftNames = db.Shifts.AsNoTracking()
+        var shiftNames = IndustryScope.Visible(db.Shifts).AsNoTracking()
             .ToDictionary(x => x.Id, x => x.Name);
+        var visibleQualificationIds = IndustryScope.Visible(db.Qualifications)
+            .AsNoTracking().Select(x => x.Id).ToHashSet();
+        var qualificationsByEmployee = db.EmployeeQualifications.AsNoTracking()
+            .Where(x => visibleQualificationIds.Contains(x.QualificationId))
+            .ToList()
+            .GroupBy(x => x.EmployeeId)
+            .ToDictionary(x => x.Key, x => x.Select(q => q.QualificationId).ToList());
         var ruleAssignments = db.PlanningAssignments.AsNoTracking()
             .Include(x => x.Employee)
             .Include(x => x.Workstation)
@@ -696,6 +748,7 @@ public partial class DashboardViewModel : ObservableObject
             .Where(x => x.Date.Date >= today.AddDays(-1) && x.Date.Date <= today.AddDays(1)
                         && activeEmployeeIds.Contains(x.EmployeeId))
             .ToList()
+            .Where(x => IndustryScope.IsVisible(x.Workstation.IndustryProfileId))
             .Select(x => new IndustryRuleAssignment(
                 x.EmployeeId,
                 $"{x.Employee.LastName}, {x.Employee.FirstName}",
@@ -703,8 +756,15 @@ public partial class DashboardViewModel : ObservableObject
                 x.WorkstationId, x.Workstation.Type,
                 rootLookup.TryGetValue(x.WorkstationId, out var assignmentRoot)
                     ? assignmentRoot.RootWorkstationId
-                    : x.WorkstationId))
+                    : x.WorkstationId,
+                qualificationsByEmployee.TryGetValue(x.EmployeeId, out var qualificationIds)
+                    ? qualificationIds
+                    : Array.Empty<int>()))
             .ToList();
+        var handoverWorkstationIdsToday = db.ShiftHandovers.AsNoTracking()
+            .Where(x => x.HandoverDate.Date == today && x.WorkstationId != null)
+            .Select(x => x.WorkstationId!.Value)
+            .ToHashSet();
         var ruleRoots = rootAggregates
             .Select(x =>
             {
@@ -722,7 +782,15 @@ public partial class DashboardViewModel : ObservableObject
                     OnCallShiftName: station?.OnCallShiftId is int onCallShiftId &&
                                      shiftNames.TryGetValue(onCallShiftId, out var onCallName)
                         ? onCallName
-                        : null);
+                        : null,
+                    QualificationRequirements: station is null
+                        ? null
+                        : StationSetup.ParseRequirements(station.StaffingRequirementsJson)
+                            .Qualifications
+                            .Where(q => visibleQualificationIds.Contains(q.QualificationId))
+                            .ToList(),
+                    RequiresHandover: station?.RequiresHandover ?? false,
+                    HasHandoverToday: handoverWorkstationIdsToday.Contains(x.RootWorkstationId));
             })
             .ToList();
         foreach (var issue in IndustryRules.Evaluate(
@@ -788,7 +856,7 @@ public partial class DashboardViewModel : ObservableObject
         var coverageBySlot = coverage
             .Where(x => x.RunSlotId > 0)
             .ToDictionary(x => x.RunSlotId);
-        var activeWorkstations = db.Workstations.AsNoTracking()
+        var activeWorkstations = IndustryScope.Visible(db.Workstations).AsNoTracking()
             .Where(x => x.IsActive)
             .ToList();
 
@@ -826,7 +894,7 @@ public partial class DashboardViewModel : ObservableObject
         DateTime today,
         IReadOnlyDictionary<int, WorkstationProductionInfo>? productionInfo)
     {
-        var activeWorkstations = db.Workstations.AsNoTracking()
+        var activeWorkstations = IndustryScope.Visible(db.Workstations).AsNoTracking()
             .Where(x => x.IsActive)
             .ToList();
         var todayAssignments = db.PlanningAssignments.AsNoTracking()

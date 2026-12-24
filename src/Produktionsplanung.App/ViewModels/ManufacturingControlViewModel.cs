@@ -665,7 +665,7 @@ public partial class ManufacturingControlViewModel : ObservableObject
         var selectedId = SelectedCapacityRow?.WorkstationId;
         var start = DateTime.Today;
         var end = start.AddDays(7);
-        var workstations = db.Workstations.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name).ToList();
+        var workstations = IndustryScope.Visible(db.Workstations, IndustryProfiles.ProductionId).AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name).ToList();
         var rules = db.WorkstationShiftRules.AsNoTracking().Include(x => x.Shift).ToList();
         var openCards = db.JobCards.AsNoTracking()
             .Include(x => x.ProductionOrder)
@@ -914,11 +914,11 @@ public partial class ManufacturingControlViewModel : ObservableObject
         var qualificationId = SelectedRequiredQualification?.Id;
 
         Workstations.Clear();
-        foreach (var x in db.Workstations.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name))
+        foreach (var x in IndustryScope.Visible(db.Workstations, IndustryProfiles.ProductionId).AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name))
             Workstations.Add(x);
 
         Qualifications.Clear();
-        foreach (var x in db.Qualifications.AsNoTracking().OrderBy(x => x.Name))
+        foreach (var x in IndustryScope.Visible(db.Qualifications, IndustryProfiles.ProductionId).AsNoTracking().OrderBy(x => x.Name))
             Qualifications.Add(x);
 
         Employees.Clear();
@@ -1207,8 +1207,8 @@ public partial class ManufacturingControlViewModel : ObservableObject
 
             var plannedDate = db.ProductionOrders.AsNoTracking()
                 .Where(x => x.Id == card.ProductionOrderId)
-                .Select(x => x.PlannedDate)
-                .First();
+                .Select(x => (DateTime?)x.PlannedDate)
+                .FirstOrDefault() ?? DateTime.Today;
             var absent = db.Absences.AsNoTracking().Any(x =>
                 x.EmployeeId == resolvedEmployeeId &&
                 x.StartDate <= plannedDate &&

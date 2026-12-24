@@ -34,12 +34,13 @@ public partial class ArticleEditorWindow : Window
     {
         try
         {
-            if (!double.TryParse(Rate.Text, out var rate) || !string.IsNullOrWhiteSpace(Quantity.Text) && !double.TryParse(Quantity.Text, out _))
+            if (!IndustryScope.TryParseFinite(Rate.Text, out var rate) ||
+                !string.IsNullOrWhiteSpace(Quantity.Text) && !IndustryScope.TryParseFinite(Quantity.Text, out _))
                 throw new InvalidOperationException("Bitte gültige Zahlen für Menge und Sollrate eingeben.");
             article.ArticleNumber = Number.Text;
             article.Name = ArticleName.Text;
             article.Unit = Unit.Text;
-            article.DefaultQuantity = string.IsNullOrWhiteSpace(Quantity.Text) ? null : double.Parse(Quantity.Text);
+            article.DefaultQuantity = string.IsNullOrWhiteSpace(Quantity.Text) ? null : (IndustryScope.TryParseFinite(Quantity.Text, out var quantity) ? quantity : null);
             article.DefaultIdealRatePerHour = rate;
             article.DefaultRoutingId = Routing.SelectedValue is int id && id > 0 ? id : null;
             article.IsActive = Active.IsChecked == true;

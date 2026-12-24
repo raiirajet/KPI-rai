@@ -27,6 +27,13 @@ public partial class AnalyticsViewModel
 
     public void RefreshOeeAnalytics()
     {
+        if (!ShowProductionModules)
+        {
+            OeeWorkstationRows.Clear();
+            OeeRecords = 0;
+            OeeDataState = "OEE gibt es nur im Produktionsprofil.";
+            return;
+        }
         var (start, end) = GetPeriod();
         var summary = OeeAnalyticsService.LoadPeriod(start, end);
 

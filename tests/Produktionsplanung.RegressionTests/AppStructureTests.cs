@@ -45,8 +45,10 @@ internal static partial class Program
             "Pikett calendar must be visible in the Spital profile");
         Check(!NavigationStructure.IsButtonVisible("OnCallCalendarButton", production, false),
             "Pikett calendar must stay hidden for non-admins outside Spital");
-        Check(NavigationStructure.IsButtonVisible("OnCallCalendarButton", production, true),
-            "Admins may open the Pikett calendar for testing in any profile");
+        // V16 bewusst geändert: Pikett nur Spital, auch für Admins
+        // (Testen über Profilwechsel, keine gemischten Branchen mehr).
+        Check(!NavigationStructure.IsButtonVisible("OnCallCalendarButton", production, true),
+            "Pikett calendar stays hidden outside Spital even for admins (V16)");
         Check(!NavigationStructure.IsButtonVisible("ProductionOrdersButton", hospital, true),
             "Production modules stay hidden in Spital even for admins");
 

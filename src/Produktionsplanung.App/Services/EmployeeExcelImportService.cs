@@ -127,10 +127,10 @@ public static class EmployeeExcelImportService
 
                 foreach (var (qualificationName, level) in skillSpecs)
                 {
-                    var qualification = db.Qualifications.FirstOrDefault(x => x.Name.ToLower() == qualificationName.ToLower());
+                    var qualification = IndustryScope.Visible(db.Qualifications).FirstOrDefault(x => x.Name.ToLower() == qualificationName.ToLower());
                     if (qualification is null)
                     {
-                        qualification = new Qualification { Name = qualificationName };
+                        qualification = new Qualification { Name = qualificationName, IndustryProfileId = IndustryScope.CurrentId };
                         db.Qualifications.Add(qualification);
                         db.SaveChanges();
                     }
@@ -251,8 +251,9 @@ public static class EmployeeExcelImportService
         if (string.IsNullOrWhiteSpace(value))
             return defaultValue;
 
-        return double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, DeCh, out var number) ||
-               double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out number)
+        return (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, DeCh, out var number) ||
+               double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out number))
+               && double.IsFinite(number)
             ? number
             : throw new InvalidOperationException($"„{value}“ ist keine gültige Zahl.");
     }

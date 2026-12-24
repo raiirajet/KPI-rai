@@ -85,9 +85,11 @@ public partial class SettingsView : UserControl, IUnsavedChangesAware
             Margin = new Thickness(0, 0, 0, 24)
         });
 
-        root.Children.Add(CreateSectionTitle("STAMMDATEN", "Grundlagen für Planung und Produktion"));
+        root.Children.Add(CreateSectionTitle("STAMMDATEN", "Grundlagen für die Planung"));
         var masterData = new WrapPanel { Margin = new Thickness(0, 8, 0, 24) };
-        masterData.Children.Add(CreateCard("🏷️", "Artikelstamm", "Artikel, Standardmengen und Chargenbezug", "Einstellungen › Stammdaten › Artikel", () => OpenArea("articles")));
+        // Artikelstamm ist ein Produktionsmodul (V16).
+        if (IndustryProfiles.Current.ShowProductionModules)
+            masterData.Children.Add(CreateCard("🏷️", "Artikelstamm", "Artikel, Standardmengen und Chargenbezug", "Einstellungen › Stammdaten › Artikel", () => OpenArea("articles")));
         masterData.Children.Add(CreateCard("👥", "Mitarbeitende & Skills", "Personal, Pensum und Qualifikationen", "Einstellungen › Stammdaten › Mitarbeitende", () => OpenArea("employees")));
         masterData.Children.Add(CreateCard("⚙️", "Arbeitsplätze & Schichten", "Arbeitsplätze, Schichtmodelle und Besetzung", "Einstellungen › Stammdaten › Arbeitsplätze", () => OpenArea("workstations")));
         root.Children.Add(masterData);

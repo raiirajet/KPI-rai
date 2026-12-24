@@ -24,7 +24,7 @@ public static class WeeklyPlanPdfService
         var settings = AppSettingsService.Load();
         var document = new PdfDocument();
         document.Info.Title = $"SolutionCompakt Wochenplan KW {ISOWeek.GetWeekOfYear(monday):00}";
-        document.Info.Subject = "Produktions- und Personalwochenplan";
+        document.Info.Subject = IndustryProfiles.Current.Id == IndustryProfiles.ProductionId ? "Produktions- und Personalwochenplan" : "Personalwochenplan";
         document.Info.Author = settings.CompanyName;
 
         var rowsPerPage = 9;
@@ -63,9 +63,14 @@ public static class WeeklyPlanPdfService
     private static WeeklyPlanData LoadData(DateTime monday, DateTime sunday)
     {
         using var db = new AppDbContext();
-        ProductionScheduleService.EnsureMissingRunSlots(db);
+        var production = IndustryProfiles.Current.Id == IndustryProfiles.ProductionId;
+        if (production)
+            ProductionScheduleService.EnsureMissingRunSlots(db);
+        var visibleIds = IndustryScope.Visible(db.Workstations).Select(x => x.Id).ToHashSet();
 
-        var slots = db.ProductionRunSlots.AsNoTracking()
+        var slots = !production
+            ? new List<Produktionsplanung.App.Models.ProductionRunSlot>()
+            : db.ProductionRunSlots.AsNoTracking()
             .Include(x => x.Shift)
             .Include(x => x.ProductionOrder)
                 .ThenInclude(x => x.Workstation)
@@ -79,6 +84,7 @@ public static class WeeklyPlanPdfService
             .Include(x => x.Shift)
             .Where(x => x.Date.Date >= monday && x.Date.Date <= sunday)
             .AsEnumerable()
+            .Where(x => visibleIds.Contains(x.WorkstationId))
             .ToList();
 
         var keys = slots
@@ -115,7 +121,9 @@ public static class WeeklyPlanPdfService
             .ThenBy(x => x.ShiftStart)
             .ToList();
 
-        var coverage = ProductionOrderCoverageService.Load(monday, sunday)
+        var coverage = (production
+                ? ProductionOrderCoverageService.Load(monday, sunday)
+                : new List<ProductionOrderCoverageRow>())
             .Where(x => x.RunSlotId > 0)
             .ToDictionary(x => x.RunSlotId);
 

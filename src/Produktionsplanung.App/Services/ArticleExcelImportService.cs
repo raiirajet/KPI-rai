@@ -30,7 +30,7 @@ public static class ArticleExcelImportService
         } return new(imported,updated,errors);
     }
     private static string Cell(IXLWorksheet ws,int row,Dictionary<string,int> map,string name)=>map.TryGetValue(name,out var col)?ws.Cell(row,col).GetFormattedString().Trim():"";
-    private static double RequiredDouble(string value,string field)=>(double.TryParse(value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.CurrentCulture,out var n)||double.TryParse(value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out n))?n:throw new InvalidOperationException($"{field} ist keine gültige Zahl.");
+    private static double RequiredDouble(string value,string field)=>((double.TryParse(value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.CurrentCulture,out var n)||double.TryParse(value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out n))&&double.IsFinite(n))?n:throw new InvalidOperationException($"{field} ist keine gültige Zahl.");
     private static double? OptionalDouble(string value)=>string.IsNullOrWhiteSpace(value)?null:RequiredDouble(value,"Standardmenge");
     private static bool ParseActive(string value)=>string.IsNullOrWhiteSpace(value)||value.Equals("Ja",StringComparison.OrdinalIgnoreCase)||value.Equals("1")||value.Equals("true",StringComparison.OrdinalIgnoreCase);
     private static string? NullIfEmpty(string value)=>string.IsNullOrWhiteSpace(value)?null:value.Trim();

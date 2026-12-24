@@ -116,7 +116,10 @@ internal static partial class Program
             ("Trashed/deleted company blocks trial and offline access", CompanyTrashLicenseGateBlocksTrialAndOffline),
             ("Trashed company windows show local data options", CompanyTrashWindowsShowLocalDataOptions),
             ("Trashed company local data archive and removal", CompanyTrashLocalDataArchiveAndRemove),
-            ("First cloud release administrator not deadlocked", FirstCloudReleaseAdministratorNotDeadlocked)
+            ("First cloud release administrator not deadlocked", FirstCloudReleaseAdministratorNotDeadlocked),
+            ("V16 branches stay separated in every list", IndustryScopeSeparatesBranches),
+            ("V16 industry migration is idempotent and lossless", IndustryScopeMigrationIsIdempotent),
+            ("V16 presets, requirements, rules and stability guards", IndustryScopeLogicAndStability)
         };
         var failed = 0;
         var failedNames = new List<string>();

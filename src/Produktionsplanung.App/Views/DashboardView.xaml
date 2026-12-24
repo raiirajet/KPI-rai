@@ -112,6 +112,7 @@
                     <TextBlock Text="Übersicht" Style="{StaticResource PageTitleTextStyle}" />
                     <TextBlock Text="{Binding HeaderLine}"
                                Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding RoleHint}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,4,0,0" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding StatusSentence}" FontWeight="SemiBold"
                                Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                 </StackPanel>
@@ -121,6 +122,7 @@
                     <Button Content="↻  Aktualisieren" Style="{StaticResource ActionButtonStyle}"
                             Command="{Binding RefreshCommand}" Click="RefreshBatches_Click" Margin="0,0,8,0" />
                     <Button Content="Planung öffnen" Style="{StaticResource PrimaryActionButtonStyle}"
+                            IsEnabled="{Binding CanPlan}" ToolTip="{Binding RoleHint}"
                             Click="OpenPlanning_Click" />
                 </StackPanel>
             </Grid>
@@ -167,6 +169,7 @@
                                         <TextBlock Text="{Binding Description}" Style="{StaticResource SecondaryTextStyle}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <Button Grid.Column="2" Content="{Binding ActionLabel}" Tag="{Binding Route}"
+                                            IsEnabled="{Binding DataContext.CanPlan, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             Style="{StaticResource ActionButtonStyle}" Click="FirstStep_Click"
                                             VerticalAlignment="Center" Margin="12,0,0,0" />
                                 </Grid>
@@ -283,7 +286,7 @@
                         <CheckBox Grid.Column="3" Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}"
                                   VerticalAlignment="Center" ToolTip="OK-Zeilen ausblenden; Eltern von Problem-Kindern bleiben sichtbar" />
                     </Grid>
-                    <TextBlock Text="Oberste Ebene (Station, Linie, Team) aufklappen für Zimmer, Betten, Maschinen und Arbeitsplätze darunter. Zahlen zählen den ganzen Teilbaum, Problem-Ebenen sind standardmässig offen." Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,10" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding StaffingHint}" Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,10" TextWrapping="Wrap" />
 
                     <Grid Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
@@ -375,9 +378,9 @@
                                Visibility="{Binding ShowStaffingNoProblems, Converter={StaticResource BoolToVisibility}}" />
                     <StackPanel Margin="0,10,0,0"
                                 Visibility="{Binding ShowStaffingEmpty, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="Noch keine Stationen, Linien oder Teams vorhanden. Erstellen Sie die erste Einheit mit Ihren eigenen Vorgaben."
+                        <TextBlock Text="{Binding EmptyStaffingText}"
                                    Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
-                        <Button Content="Station erstellen" Style="{StaticResource PrimaryActionButtonStyle}"
+                        <Button Content="{Binding CreateStationLabel}" IsEnabled="{Binding CanPlan}" Style="{StaticResource PrimaryActionButtonStyle}"
                                 Click="OpenWorkstations_Click" HorizontalAlignment="Left" Margin="0,10,0,0" />
                     </StackPanel>
                 </StackPanel>
@@ -485,7 +488,7 @@
             </Border>
 
             <!-- Sekundäres (V11): standardmässig eingeklappt, nichts geht verloren. -->
-            <Expander Header="Mehr anzeigen: Produktion, Chargen, Aufträge und Datensicherung"
+            <Expander Header="{Binding MoreSectionsHeader}"
                       IsExpanded="{Binding MoreSectionsExpanded, Mode=TwoWay}"
                       FontWeight="SemiBold" Margin="0,0,0,16"
                       AutomationProperties.Name="Weitere Dashboard-Bereiche anzeigen">
@@ -522,7 +525,7 @@
                             <TextBlock Text="Heute wichtig" Style="{StaticResource SectionHeaderTextStyle}" />
                             <TextBlock Text="Offene Übergaben und Abwesenheiten auf einen Blick." Style="{StaticResource PageSubtitleTextStyle}" Margin="0,2,0,0" />
                         </StackPanel>
-                        <Button Grid.Column="1" Content="Schichtübergabe öffnen" Style="{StaticResource ActionButtonStyle}"
+                        <Button Grid.Column="1" Content="Schichtübergabe öffnen" IsEnabled="{Binding CanPlan}" Style="{StaticResource ActionButtonStyle}"
                                 Click="OpenHandover_Click" VerticalAlignment="Center" />
                     </Grid>
                     <UniformGrid Columns="3">

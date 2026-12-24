@@ -34,7 +34,7 @@ public partial class NewBatchViewModel : ObservableObject
         try
         {
             using var db = new AppDbContext();
-            foreach (var workstation in db.Workstations.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name))
+            foreach (var workstation in IndustryScope.Visible(db.Workstations, IndustryProfiles.ProductionId).AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.Name))
                 Workstations.Add(workstation);
 
             SelectedWorkstation = Workstations.FirstOrDefault();

@@ -14,6 +14,12 @@ public partial class DayPlanningViewModel
     [RelayCommand]
     private void AutoStaffSelectedOrder()
     {
+        if (!ShowProductionModules)
+        {
+            StatusMessage = "Auto-Besetzen für Aufträge gibt es nur in der Produktion. " +
+                            "Für Dienste bitte Wochenplanung → Auto-Besetzen verwenden.";
+            return;
+        }
         var coverage = SelectedProductionOrderCoverage;
         if (coverage is null)
         {
@@ -36,7 +42,7 @@ public partial class DayPlanningViewModel
 
         using var db = new AppDbContext();
         var order = db.ProductionOrders.AsNoTracking().FirstOrDefault(x => x.Id == coverage.OrderId);
-        var shift = db.Shifts.AsNoTracking().FirstOrDefault(x => x.Id == coverage.ShiftId.Value);
+        var shift = IndustryScope.Visible(db.Shifts).AsNoTracking().FirstOrDefault(x => x.Id == coverage.ShiftId.Value);
         if (order is null || shift is null)
         {
             StatusMessage = "Der Auftrag oder die Schicht wurde nicht mehr gefunden.";

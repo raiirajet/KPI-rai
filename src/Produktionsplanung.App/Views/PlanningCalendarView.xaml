@@ -4,6 +4,7 @@
              Background="{StaticResource SurfaceBrush}"
              SizeChanged="PlanningCalendarView_SizeChanged">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <Style x:Key="CalendarModeButton" TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}">
             <Setter Property="Height" Value="36" />
             <Setter Property="MinWidth" Value="72" />
@@ -265,7 +266,7 @@
                     <TextBlock Text="Mitarbeitende" Style="{StaticResource SecondaryTextStyle}" />
                 </StackPanel>
             </Border>
-            <Border Grid.Column="2" Style="{StaticResource SectionCardStyle}" Padding="13,9">
+            <Border Grid.Column="2" Style="{StaticResource SectionCardStyle}" Padding="13,9" Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <TextBlock Text="AUFTRÄGE" Style="{StaticResource CalendarMetricLabelStyle}" />
                     <TextBlock Text="{Binding OrderCount}" Style="{StaticResource CalendarMetricValueStyle}" />
@@ -345,14 +346,14 @@
                             <StackPanel>
                                 <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                                          Margin="0,0,0,8"
-                                         ToolTip="Name, Auftrag, Linie oder Notiz suchen"
+                                         ToolTip="Name, Arbeitsplatz oder Notiz suchen"
                                          AutomationProperties.Name="Planung durchsuchen" />
                                 <WrapPanel>
-                                    <ToggleButton Content="Aufträge" IsChecked="{Binding ShowOrders}" Style="{StaticResource FilterChipStyle}" />
+                                    <ToggleButton Content="Aufträge" IsChecked="{Binding ShowOrders}" Style="{StaticResource FilterChipStyle}" Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}" />
                                     <ToggleButton Content="Abwesend" IsChecked="{Binding ShowAbsences}" Style="{StaticResource FilterChipStyle}" />
                                     <ToggleButton Content="Betrieb" IsChecked="{Binding ShowOperatingCalendar}" Style="{StaticResource FilterChipStyle}" />
                                     <ToggleButton Content="WE" IsChecked="{Binding ShowWeekends}" Style="{StaticResource FilterChipStyle}" ToolTip="Wochenende anzeigen" />
-                                    <ToggleButton Content="Sonstige" IsChecked="{Binding ShowAssignments}" Style="{StaticResource FilterChipStyle}" ToolTip="Sonstige Einsätze ausserhalb Produktionsslots" />
+                                    <ToggleButton Content="Sonstige" IsChecked="{Binding ShowAssignments}" Style="{StaticResource FilterChipStyle}" ToolTip="Einsätze anzeigen" />
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
@@ -574,7 +575,7 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Button Content="Auftrag / Eintrag öffnen" Click="OpenSelectedEntry_Click" Style="{StaticResource PrimaryActionButtonStyle}" />
+                                    <Button Content="Eintrag öffnen" Click="OpenSelectedEntry_Click" Style="{StaticResource PrimaryActionButtonStyle}" />
                                     <Button Content="Auswahl aufheben" Margin="0,6,0,0" Click="ClearSelection_Click" Style="{StaticResource ActionButtonStyle}" />
                                 </StackPanel>
                             </Border>
@@ -583,7 +584,7 @@
                                     <Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding SelectedEntry}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style>
                                 </StackPanel.Style>
                                 <TextBlock Text="Noch nichts ausgewählt" Style="{StaticResource CardTitleTextStyle}" />
-                                <TextBlock Text="Klicke einen Produktionsauftrag an: rechts siehst du Details und das eingeplante Team." Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" />
+                                <TextBlock Text="Klicke einen Eintrag an: rechts siehst du die Details." Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" />
                             </StackPanel>
                         </StackPanel>
                     </Border>

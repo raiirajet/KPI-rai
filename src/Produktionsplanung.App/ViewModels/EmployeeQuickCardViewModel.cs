@@ -76,7 +76,7 @@ public partial class EmployeeQuickCardViewModel : ObservableObject
         ContextDateText = ContextDate.ToString("dddd, dd.MM.yyyy", System.Globalization.CultureInfo.GetCultureInfo("de-CH"));
 
         Skills.Clear();
-        foreach (var qualification in employee.Qualifications.OrderByDescending(x => x.Level).ThenBy(x => x.Qualification.Name))
+        foreach (var qualification in employee.Qualifications.Where(x => IndustryScope.IsVisible(x.Qualification)).OrderByDescending(x => x.Level).ThenBy(x => x.Qualification.Name))
         {
             Skills.Add(new EmployeeQuickSkillRow
             {
@@ -96,7 +96,7 @@ public partial class EmployeeQuickCardViewModel : ObservableObject
             .ToList();
 
         Assignments.Clear();
-        foreach (var assignment in assignments)
+        foreach (var assignment in assignments.Where(x => IndustryScope.IsVisible(x.Workstation)))
         {
             Assignments.Add(new EmployeeQuickAssignmentRow
             {
@@ -145,7 +145,7 @@ public partial class EmployeeQuickCardViewModel : ObservableObject
         }
         else if (assignments.Any(x => x.Date.Date == ContextDate))
         {
-            var todayAssignments = assignments.Where(x => x.Date.Date == ContextDate).ToList();
+            var todayAssignments = assignments.Where(x => x.Date.Date == ContextDate && IndustryScope.IsVisible(x.Workstation)).ToList();
             StatusText = $"Eingeplant · {string.Join(", ", todayAssignments.Select(x => x.Workstation.Name).Distinct())}";
             StatusBrush = "#2563EB";
         }

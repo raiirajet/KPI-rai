@@ -52,7 +52,7 @@
                             </StackPanel>
                             <WrapPanel Grid.Column="1" VerticalAlignment="Center">
                                 <Button Content="Mitarbeitende" Command="{Binding ShowEmployeesCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
-                                <Button Content="Stationen" Command="{Binding ShowStationsCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
+                                <Button Content="{Binding WorkplacesLabel}" Command="{Binding ShowStationsCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
                                 <Button Content="Rückgängig" Command="{Binding UndoLastCommand}" IsEnabled="{Binding CanUndo}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
                                 <Button Content="Vorwoche kopieren" Command="{Binding CopyPreviousWeekCommand}" Margin="0,0,8,0" Style="{StaticResource ActionButtonStyle}" />
                                 <Button Content="✨ Auto-Besetzen" Command="{Binding PreviewAutoStaffCommand}" Style="{StaticResource PrimaryActionButtonStyle}"
@@ -62,10 +62,10 @@
 
                         <WrapPanel Margin="0,8,0,10">
                             <TextBox Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="190" Height="38" Margin="0,0,8,0"
-                                     ToolTip="Mitarbeiter oder Station suchen" />
+                                     ToolTip="Mitarbeiter oder Arbeitsplatz suchen" />
                             <ComboBox ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
                                       DisplayMemberPath="Name" Width="190" Height="38" Margin="0,0,12,0" VerticalAlignment="Center"
-                                      ToolTip="Bereichsfilter: nur eine Station / Linie / ein Team (inkl. Unterebenen)" />
+                                      ToolTip="Bereichsfilter: nur einen Bereich (inkl. Unterebenen)" />
                             <CheckBox Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}" VerticalAlignment="Center"
                                       ToolTip="Nur Zeilen mit Konflikt oder Abwesenheit trotz Einsatz anzeigen" />
                             <Border x:Name="TrashZone" AllowDrop="True" Margin="16,0,0,0" Padding="14,8"
@@ -200,12 +200,12 @@
 
                         <Expander Header="Legende" Margin="0,10,0,0">
                             <TextBlock TextWrapping="Wrap" Margin="0,6,0,0"
-                                       Text="Farbiger Rand = Station. Heute ist hellblau, Wochenende grau. Beim Ziehen: grün = frei, gelb = Warnung (Ruhezeit/Pikett, Ablegen möglich), rot = Konflikt (Abwesenheit, Doppelbelegung, Qualifikation, Schicht nicht freigegeben – Ablegen blockiert). Besetzungs-Zeile oben: rot unter Mindestbesetzung, gelb unter Optimal, grün ok." />
+                                       Text="Farbiger Rand = Bereich. Heute ist hellblau, Wochenende grau. Beim Ziehen: grün = frei, gelb = Warnung (Ruhezeit, Ablegen möglich), rot = Konflikt (Abwesenheit, Doppelbelegung, Qualifikation, Schicht nicht freigegeben – Ablegen blockiert). Besetzungs-Zeile oben: rot unter Mindestbesetzung, gelb unter Optimal, grün ok." />
                         </Expander>
                     </StackPanel>
                 </Border>
 
-                <Expander Header="Mehr: Online-Wochenplan und Auftragsabdeckung" Margin="0,0,0,16">
+                <Expander Header="Mehr: Online-Wochenplan" Margin="0,0,0,16">
                     <StackPanel Margin="0,12,0,0">
                 <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
                     <StackPanel>
@@ -227,7 +227,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
+                <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16" Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
                         <TextBlock Text="Auftragsabdeckung der Woche" Style="{StaticResource SectionHeaderTextStyle}" />
                         <TextBlock Text="Jede Produktionsschicht eines mehrschichtigen Auftrags wird separat dargestellt und mit der tatsächlich eingeplanten Mannschaft verglichen."
@@ -261,7 +261,7 @@
                                 <TextBlock Text="{Binding WorkplacesLabel, StringFormat=Besetzung je Tag: {0} und Schicht}" Style="{StaticResource SectionHeaderTextStyle}" VerticalAlignment="Center" />
                                 <ComboBox Grid.Column="1" ItemsSource="{Binding RootOptions}" SelectedItem="{Binding SelectedRootOption, Mode=TwoWay}"
                                           DisplayMemberPath="Name" Width="170" Height="38" Margin="0,0,12,0" VerticalAlignment="Center"
-                                          ToolTip="Bereichsfilter: nur eine Station / Linie / ein Team (inkl. Unterebenen) anzeigen" />
+                                          ToolTip="Bereichsfilter: nur einen Bereich (inkl. Unterebenen) anzeigen" />
                                 <CheckBox Grid.Column="2" Content="Nur Probleme" IsChecked="{Binding OnlyProblems, Mode=TwoWay}"
                                           VerticalAlignment="Center" ToolTip="OK-Zeilen ausblenden; knapp/überbesetzte und nicht freigegebene Schichten bleiben sichtbar" />
                             </Grid>
@@ -319,7 +319,7 @@
                     <TextBlock Text="Schicht" Style="{StaticResource FieldLabelTextStyle}" />
                     <ComboBox ItemsSource="{Binding PickerShifts}" SelectedItem="{Binding SelectedPickerShift, Mode=TwoWay}"
                               DisplayMemberPath="Name" Height="38" Margin="0,4,0,10" />
-                    <TextBlock Text="Station / Arbeitsplatz" Style="{StaticResource FieldLabelTextStyle}" />
+                    <TextBlock Text="{Binding WorkplacesLabel}" Style="{StaticResource FieldLabelTextStyle}" />
                     <ComboBox ItemsSource="{Binding PickerWorkstations}" SelectedItem="{Binding SelectedPickerWorkstation, Mode=TwoWay}"
                               DisplayMemberPath="DisplayLabel" Height="38" Margin="0,4,0,14" />
                     <WrapPanel HorizontalAlignment="Right">

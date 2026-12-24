@@ -2,6 +2,9 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="{StaticResource SurfaceBrush}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </UserControl.Resources>
     <Grid Margin="{StaticResource PagePadding}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -10,7 +13,7 @@
 
         <StackPanel Margin="{StaticResource PageHeaderSpacing}">
             <TextBlock Text="{Binding WorkplacesLabel}" Style="{StaticResource PageTitleTextStyle}" />
-            <TextBlock Text="Stationen selbst erstellen und eigene Vorgaben definieren: Struktur (Zimmer/Betten), Besetzung pro Schicht, Qualifikationen, Pikett, Ruhezeit, Verantwortliche. Keine festen Beispiel-Vorlagen."
+            <TextBlock Text="{Binding EditorSubtitle}"
                        Style="{StaticResource PageSubtitleTextStyle}"
                        Margin="0,4,0,0" />
             <WrapPanel Margin="0,10,0,0">
@@ -139,14 +142,14 @@
                                       SelectedItem="{Binding SelectedParentWorkstation, Mode=TwoWay}"
                                       DisplayMemberPath="Label"
                                       AutomationProperties.Name="Übergeordneter Arbeitsplatz" />
-                            <TextBlock Text="Hierarchie z. B. Station → Zimmer → Bett, Linie → Maschine oder Team → Arbeitsplatz. Sich selbst und eigene untergeordnete Arbeitsplätze stehen nicht zur Auswahl."
+                            <TextBlock Text="{Binding HierarchyHint}"
                                        Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,4,0,0" />
                         </StackPanel>
 
                         <Border Style="{StaticResource FilterBarStyle}" Margin="0,0,0,16">
                             <StackPanel>
-                                <TextBlock Text="Struktur selbst definieren (Zimmer/Betten bzw. Untereinheiten)" Style="{StaticResource CardTitleTextStyle}" />
-                                <TextBlock Text="Anzahl und Namensmuster eingeben – {n} = laufende Nummer, {zimmer} = Zimmernummer, {station} = Stationsname. Vorschau prüfen, beim Speichern werden die Untereinheiten angelegt. Vorhandene Namen werden übersprungen."
+                                <TextBlock Text="{Binding StructureTitle}" Style="{StaticResource CardTitleTextStyle}" />
+                                <TextBlock Text="{Binding StructurePatternHint}"
                                            Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,3,0,10" />
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -183,7 +186,7 @@
                                         <TextBox Text="{Binding StructureSubUnitCount}" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Muster Unter-Einheit (z. B. Bett {zimmer}.{n})" Style="{StaticResource FieldLabelTextStyle}" />
+                                        <TextBlock Text="{Binding SubUnitPatternLabel}" Style="{StaticResource FieldLabelTextStyle}" />
                                         <TextBox Text="{Binding StructureSubUnitPattern, UpdateSourceTrigger=PropertyChanged}" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="4">
@@ -233,7 +236,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="Schichtbetrieb" Style="{StaticResource CardTitleTextStyle}" />
-                                        <TextBlock Text="Nur freigegebene Schichten werden bei neuen Produktionsläufen verwendet. Wochentage können je Schicht unterschiedlich sein."
+                                        <TextBlock Text="{Binding ShiftReleaseHint}"
                                                    Style="{StaticResource SecondaryTextStyle}"
                                                    TextWrapping="Wrap"
                                                    Margin="0,3,0,0" />
@@ -324,7 +327,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
-                                <TextBlock Text="Bestehende Produktionsschichten werden beim Ändern dieses Modells nicht automatisch verschoben. SolutionCompakt warnt stattdessen beim Speichern."
+                                <TextBlock Text="{Binding ShiftModelWarning}"
                                            Foreground="{StaticResource WarningBrush}"
                                            FontSize="11"
                                            TextWrapping="Wrap"
@@ -397,7 +400,7 @@
                         <Border Style="{StaticResource FilterBarStyle}" Margin="0,0,0,16">
                             <StackPanel>
                                 <TextBlock Text="Geforderte Qualifikationen (Mindestanzahl)" Style="{StaticResource CardTitleTextStyle}" />
-                                <TextBlock Text="Welche Qualifikationen auf dieser Station mindestens vertreten sein müssen."
+                                <TextBlock Text="{Binding QualificationRequirementHint}"
                                            Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,3,0,10" />
                                 <ItemsControl ItemsSource="{Binding QualificationRequirements}">
                                     <ItemsControl.ItemTemplate>
@@ -423,16 +426,20 @@
                                     <Button Grid.Column="2" Content="Qualifikation anlegen" Command="{Binding AddQualificationCommand}"
                                             Style="{StaticResource ActionButtonStyle}" />
                                 </Grid>
+                                <CheckBox Content="Neue Qualifikation für alle Branchen sichtbar"
+                                          IsChecked="{Binding NewQualificationForAllBranches}"
+                                          Margin="0,8,0,0"
+                                          ToolTip="Ohne Haken gilt die Qualifikation nur in der aktiven Branche." />
                             </StackPanel>
                         </Border>
 
                         <Border Style="{StaticResource FilterBarStyle}" Margin="0,0,0,16">
                             <StackPanel>
-                                <TextBlock Text="Regeln dieser Station" Style="{StaticResource CardTitleTextStyle}" />
-                                <TextBlock Text="Diese Vorgaben steuern die Warnungen in Dashboard/Konfliktzentrale und im Pikett-Kalender."
+                                <TextBlock Text="{Binding StationRulesTitle}" Style="{StaticResource CardTitleTextStyle}" />
+                                <TextBlock Text="{Binding StationRulesHint}"
                                            Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,3,0,10" />
                                 <WrapPanel Margin="0,0,0,10">
-                                    <CheckBox Content="Pikett nötig" IsChecked="{Binding RequiresOnCall}" Margin="0,0,16,6" />
+                                    <CheckBox Content="Pikett nötig" IsChecked="{Binding RequiresOnCall}" Margin="0,0,16,6" Visibility="{Binding ShowOnCallFields, Converter={StaticResource BoolToVisibility}}" />
                                     <CheckBox Content="Mindestbesetzung kritisch" IsChecked="{Binding MinimumStaffCritical}" Margin="0,0,16,6" />
                                     <CheckBox Content="Schichtübergabe nötig" IsChecked="{Binding RequiresHandover}" Margin="0,0,16,6" />
                                     <CheckBox Content="Im Dienstplan sichtbar" IsChecked="{Binding ShowInPlanning}" Margin="0,0,16,6" />
@@ -442,7 +449,7 @@
                                         <ColumnDefinition Width="*" /><ColumnDefinition Width="12" />
                                         <ColumnDefinition Width="140" />
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel>
+                                    <StackPanel Visibility="{Binding ShowOnCallFields, Converter={StaticResource BoolToVisibility}}">
                                         <TextBlock Text="Pikett-Schicht" Style="{StaticResource FieldLabelTextStyle}" />
                                         <ComboBox ItemsSource="{Binding ShiftOptions}"
                                                   SelectedItem="{Binding SelectedOnCallShift, Mode=TwoWay}"
@@ -472,7 +479,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Text="Stationsleitung / Ansprechperson" Style="{StaticResource FieldLabelTextStyle}" />
+                                <TextBlock Text="{Binding ResponsibleLabel}" Style="{StaticResource FieldLabelTextStyle}" />
                                 <ComboBox ItemsSource="{Binding Employees}"
                                           SelectedItem="{Binding SelectedResponsible, Mode=TwoWay}"
                                           DisplayMemberPath="Name" />

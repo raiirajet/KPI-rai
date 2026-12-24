@@ -6,7 +6,74 @@ namespace Produktionsplanung.App;
 
 public partial class App : Application
 {
+    private static bool globalHandlersRegistered;
+
+    /// <summary>
+    /// V16 Gesamtprüfung: kein unbehandelter Fehler beendet die App ohne
+    /// deutsche Meldung. UI-Fehler werden protokolliert und die App bleibt
+    /// offen, wo das vertretbar ist.
+    /// </summary>
+    private void RegisterGlobalExceptionHandlers()
+    {
+        if (globalHandlersRegistered)
+            return;
+        globalHandlersRegistered = true;
+        DispatcherUnhandledException += (_, args) =>
+        {
+            FriendlyError.Log("Unbehandelter UI-Fehler", args.Exception);
+            args.Handled = true;
+            try
+            {
+                MessageBox.Show(
+                    FriendlyError.Describe(args.Exception) +
+                    "\n\nDie Anwendung bleibt geöffnet. Bitte die letzte Aktion prüfen und ggf. die Ansicht aktualisieren.",
+                    "SolutionCompakt – Fehler",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            catch
+            {
+                // Meldung darf selbst nie zum Absturz führen.
+            }
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception)
+                FriendlyError.Log("Unbehandelter Hintergrund-Fehler", exception);
+        };
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            FriendlyError.Log("Unbeobachteter Task-Fehler", args.Exception);
+            args.SetObserved();
+        };
+    }
+
     protected override async void OnStartup(StartupEventArgs e)
+    {
+        RegisterGlobalExceptionHandlers();
+        try
+        {
+            await OnStartupCore(e);
+        }
+        catch (Exception ex)
+        {
+            FriendlyError.Log("Startfehler", ex);
+            try
+            {
+                MessageBox.Show(
+                    "SolutionCompakt konnte nicht vollständig gestartet werden.\n\n" +
+                    FriendlyError.Describe(ex),
+                    "SolutionCompakt – Start",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch
+            {
+                // Siehe oben.
+            }
+            Shutdown();
+        }
+    }
+
+    private async System.Threading.Tasks.Task OnStartupCore(StartupEventArgs e)
     {
         base.OnStartup(e);
 
@@ -54,6 +121,8 @@ public partial class App : Application
                 using var db = new AppDbContext(AppDatabaseMode.Local);
                 db.Database.EnsureCreated();
                 DatabaseSchemaUpdater.Apply(db);
+                // V16: Altbestand einmalig der Branche zuordnen (idempotent).
+                IndustryScope.MigrateUnassigned(db);
                 // Auch die Firmen-Arbeitskopie (Cloud-Cache) auf den aktuellen
                 // Stand bringen, damit neue Spalten (z. B. MustChangePassword)
                 // schon vor dem Login/PIN-Zugang vorhanden sind.
@@ -61,6 +130,7 @@ public partial class App : Application
                 {
                     using var cloudDb = new AppDbContext(cloudCache);
                     DatabaseSchemaUpdater.Apply(cloudDb);
+                    IndustryScope.MigrateUnassigned(cloudDb);
                 }
                 if (!FirebaseCompanyClient.Enabled) DemoDataSeeder.Seed(db);
                 CompanyIdentityService.EnsureExistingInstallationIdentity();

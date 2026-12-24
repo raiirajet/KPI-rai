@@ -22,7 +22,10 @@ public static class OnlineWeekPlanService
             throw new InvalidOperationException("Diese Installation ist noch keiner Firma zugeordnet.");
 
         using var db = new AppDbContext();
-        ProductionScheduleService.EnsureMissingRunSlots(db);
+        var production = IndustryProfiles.Current.Id == IndustryProfiles.ProductionId;
+        if (production)
+            ProductionScheduleService.EnsureMissingRunSlots(db);
+        var visibleIds = IndustryScope.Visible(db.Workstations).Select(x => x.Id).ToHashSet();
 
         var assignments = db.PlanningAssignments.AsNoTracking()
             .Include(x => x.Employee)
@@ -30,6 +33,7 @@ public static class OnlineWeekPlanService
             .Include(x => x.Shift)
             .Where(x => x.Date.Date >= monday && x.Date.Date <= sunday)
             .AsEnumerable()
+            .Where(x => visibleIds.Contains(x.WorkstationId))
             .OrderBy(x => x.Date)
             .ThenBy(x => x.StartTime)
             .ThenBy(x => x.Employee.LastName)
@@ -53,7 +57,9 @@ public static class OnlineWeekPlanService
             })
             .ToList();
 
-        var slots = db.ProductionRunSlots.AsNoTracking()
+        var slots = !production
+            ? new List<OnlineWeekPlanProductionSlot>()
+            : db.ProductionRunSlots.AsNoTracking()
             .Include(x => x.Shift)
             .Include(x => x.ProductionOrder)
                 .ThenInclude(x => x.Workstation)

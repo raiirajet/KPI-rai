@@ -19,7 +19,7 @@ public partial class DayPlanningViewModel
                 return "Kein Arbeitsplatz gewählt.";
 
             using var db = new AppDbContext();
-            var workstation = db.Workstations.AsNoTracking()
+            var workstation = IndustryScope.Visible(db.Workstations).AsNoTracking()
                 .Include(x => x.RequiredQualification)
                 .FirstOrDefault(x => x.Id == SelectedWorkstation.Id);
             if (workstation is null ||
@@ -53,7 +53,7 @@ public partial class DayPlanningViewModel
         // auf die erste heute erlaubte Schicht umzuschalten. Speichern bleibt weiterhin durch
         // SaveValidated blockiert, bis eine gültige Schicht gewählt wurde.
         using var db = new AppDbContext();
-        var existingShift = db.Shifts.AsNoTracking().FirstOrDefault(x => x.Id == shiftId);
+        var existingShift = IndustryScope.Visible(db.Shifts).AsNoTracking().FirstOrDefault(x => x.Id == shiftId);
         if (existingShift is null)
             return;
 

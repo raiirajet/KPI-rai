@@ -12,6 +12,17 @@ public partial class DayPlanningViewModel
     public void RefreshProductionOrderCoverage()
     {
         ProductionOrderCoverage.Clear();
+        if (!ShowProductionModules)
+        {
+            for (var i = Alerts.Count - 1; i >= 0; i--)
+            {
+                if (Alerts[i].Message.StartsWith(OrderAlertPrefix, StringComparison.Ordinal))
+                    Alerts.RemoveAt(i);
+            }
+            RefreshSkillAlerts();
+            RefreshEmployeeSuggestions();
+            return;
+        }
         foreach (var row in ProductionOrderCoverageService.Load(SelectedDate, SelectedDate))
             ProductionOrderCoverage.Add(row);
 

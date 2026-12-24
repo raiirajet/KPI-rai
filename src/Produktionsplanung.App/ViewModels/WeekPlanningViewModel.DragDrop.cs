@@ -111,7 +111,7 @@ public partial class WeekPlanningViewModel
         _pathLookup = pathLookup;
         _rootLookup = rootLookup;
         using var db = new AppDbContext();
-        _weekShifts = db.Shifts.AsNoTracking().AsEnumerable()
+        _weekShifts = IndustryScope.Visible(db.Shifts).AsNoTracking().AsEnumerable()
             .OrderBy(x => x.StartTime).ThenBy(x => x.Name).ToList();
         PickerShifts.Clear();
         foreach (var shift in _weekShifts) PickerShifts.Add(shift);
@@ -342,7 +342,7 @@ public partial class WeekPlanningViewModel
     private WeekPlanDropCheck CheckCandidate(PlanningAssignment candidate, AppDbContext db)
     {
         var ws = _weekWorkstations.FirstOrDefault(x => x.Id == candidate.WorkstationId)
-                 ?? db.Workstations.AsNoTracking().First(x => x.Id == candidate.WorkstationId);
+                 ?? IndustryScope.Visible(db.Workstations).AsNoTracking().First(x => x.Id == candidate.WorkstationId);
         var shift = candidate.ShiftId.HasValue
             ? _weekShifts.FirstOrDefault(x => x.Id == candidate.ShiftId.Value)
             : null;

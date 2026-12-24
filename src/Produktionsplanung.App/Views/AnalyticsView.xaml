@@ -90,7 +90,8 @@
                 </Border>
             </UniformGrid>
 
-            <UniformGrid Columns="4" Margin="0,0,0,20">
+            <TextBlock Text="{Binding IndustryHint}" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,12" TextWrapping="Wrap" />
+            <UniformGrid Columns="4" Margin="0,0,0,20" Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
                 <Border Style="{StaticResource SectionCardStyle}" Padding="16" Margin="0,0,10,0">
                     <StackPanel>
                         <TextBlock Text="Aktive Mitarbeiter" Style="{StaticResource SecondaryTextStyle}" />
@@ -173,7 +174,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Column="2" Style="{StaticResource SectionCardStyle}">
+                <Border Grid.Column="2" Style="{StaticResource SectionCardStyle}" Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
                         <TextBlock Text="Auftragsstatus" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,12" />
                         <ItemsControl ItemsSource="{Binding OrderStatusRows}">
@@ -244,7 +245,7 @@
 
             <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
                 <StackPanel>
-                    <TextBlock Text="Auswertung nach Arbeitsplatz / Linie" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
+                    <TextBlock Text="{Binding WorkstationSectionTitle}" Style="{StaticResource SectionHeaderTextStyle}" Margin="0,0,0,10" />
                     <Grid>
                         <DataGrid x:Name="WorkstationRowsGrid" ItemsSource="{Binding WorkstationRows}" AutoGenerateColumns="False" IsReadOnly="True"
                                   CanUserAddRows="False" HeadersVisibility="Column" MinHeight="200" MaxHeight="320">
@@ -273,14 +274,14 @@
                             </Border.Style>
                             <StackPanel>
                                 <TextBlock Text="Keine Arbeitsplatzdaten vorhanden." Style="{StaticResource CardTitleTextStyle}" HorizontalAlignment="Center" />
-                                <TextBlock Text="Für den gewählten Zeitraum gibt es keine auswertbaren Aufträge." Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" TextAlignment="Center" />
+                                <TextBlock Text="Für den gewählten Zeitraum gibt es keine auswertbaren Einsätze." Style="{StaticResource SecondaryTextStyle}" Margin="0,4,0,0" TextAlignment="Center" />
                             </StackPanel>
                         </Border>
                     </Grid>
                 </StackPanel>
             </Border>
 
-            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16">
+            <Border Style="{StaticResource SectionCardStyle}" Margin="0,0,0,16" Visibility="{Binding ShowProductionModules, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>

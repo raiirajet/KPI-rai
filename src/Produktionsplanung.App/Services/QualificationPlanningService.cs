@@ -8,7 +8,9 @@ public static class QualificationPlanningService
 {
     public static SkillCheckResult CheckEmployee(AppDbContext db, int employeeId, int workstationId)
     {
-        var workstation = db.Workstations.AsNoTracking().Include(x => x.RequiredQualification).First(x => x.Id == workstationId);
+        var workstation = IndustryScope.Visible(db.Workstations).AsNoTracking().Include(x => x.RequiredQualification).FirstOrDefault(x => x.Id == workstationId);
+        if (workstation is null)
+            return new SkillCheckResult(false, true, null, 0, 0, "Arbeitsplatz wurde nicht mehr gefunden.");
         if (!workstation.RequiredQualificationId.HasValue || workstation.RequiredQualificationLevel <= 0)
             return new SkillCheckResult(true, false, null, 0, 0, "Keine Pflichtqualifikation hinterlegt.");
         var employeeLevel = db.EmployeeQualifications.AsNoTracking().Where(x => x.EmployeeId == employeeId && x.QualificationId == workstation.RequiredQualificationId.Value).Select(x => (int?)x.Level).FirstOrDefault() ?? 0;
@@ -25,7 +27,8 @@ public static class QualificationPlanningService
         // A shift that is not explicitly allowed for this workstation/date must not produce staffing suggestions.
         if (!ProductionScheduleService.IsShiftAllowedOnDate(db, workstationId, shiftId, date.Date))
             return Array.Empty<EmployeeSuggestion>();
-        var shift = db.Shifts.AsNoTracking().First(x => x.Id == shiftId);
+        var shift = IndustryScope.Visible(db.Shifts).AsNoTracking().FirstOrDefault(x => x.Id == shiftId);
+        if (shift is null) return Array.Empty<EmployeeSuggestion>();
         var start = date.Date + shift.StartTime; var end = date.Date + shift.EndTime; if (end <= start) end = end.AddDays(1);
         var monday = GetMonday(date); var sunday = monday.AddDays(7);
         var employees = db.Employees.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ToList();

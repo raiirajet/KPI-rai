@@ -10,6 +10,10 @@ namespace Produktionsplanung.App.ViewModels;
 
 public partial class ShiftHandoverViewModel : ObservableObject
 {
+    /// <summary>Produktionsauftrag-Feld nur Produktion (V16).</summary>
+    public bool ShowProductionModules =>
+        IndustryProfiles.Current.Id == IndustryProfiles.ProductionId;
+
     public ObservableCollection<ShiftHandoverRow> Handovers { get; } = new();
     public ObservableCollection<HandoverLookupOption> ShiftOptions { get; } = new();
     public ObservableCollection<HandoverLookupOption> WorkstationOptions { get; } = new();
@@ -124,10 +128,12 @@ public partial class ShiftHandoverViewModel : ObservableObject
     private void LoadLookups()
     {
         using var db = new AppDbContext();
-        var shifts = db.Shifts.AsNoTracking().OrderBy(x => x.StartTime).ThenBy(x => x.Name).ToList();
-        var activeWorkstations = db.Workstations.AsNoTracking().Where(x => x.IsActive).ToList();
+        var shifts = IndustryScope.Visible(db.Shifts).AsNoTracking().OrderBy(x => x.StartTime).ThenBy(x => x.Name).ToList();
+        var activeWorkstations = IndustryScope.Visible(db.Workstations).AsNoTracking().Where(x => x.IsActive).ToList();
         var workstations = WorkstationHierarchy.SortTree(activeWorkstations);
-        var orders = db.ProductionOrders.AsNoTracking()
+        var orders = !ShowProductionModules
+            ? new List<ProductionOrder>()
+            : db.ProductionOrders.AsNoTracking()
             .OrderByDescending(x => x.PlannedDate)
             .ThenBy(x => x.OrderNumber)
             .Take(250)
@@ -169,7 +175,8 @@ public partial class ShiftHandoverViewModel : ObservableObject
         var includeResolved = SelectedFilter == "Alle";
         var date = SelectedFilter == "Heute" ? DateTime.Today : (DateTime?)null;
         var criticalOnly = SelectedFilter == "Kritisch";
-        var items = ShiftHandoverService.Get(date, includeResolved, criticalOnly).AsEnumerable();
+        var items = ShiftHandoverService.Get(date, includeResolved, criticalOnly).AsEnumerable()
+            .Where(x => x.Workstation is null || IndustryScope.IsVisible(x.Workstation));
         if (SelectedFilterWorkstation?.Id is int workstationId)
             items = items.Where(x => x.WorkstationId == workstationId);
         if (SelectedFilterShift?.Id is int shiftId)
@@ -178,7 +185,7 @@ public partial class ShiftHandoverViewModel : ObservableObject
         IReadOnlyDictionary<int, string> pathLookup;
         using (var db = new AppDbContext())
             pathLookup = WorkstationHierarchy.BuildPathLookup(
-                db.Workstations.AsNoTracking().ToList());
+                IndustryScope.Visible(db.Workstations).AsNoTracking().ToList());
 
         Handovers.Clear();
         foreach (var item in items)
@@ -225,7 +232,7 @@ public sealed class ShiftHandoverRow
             ? WorkstationHierarchy.PathOrName(
                 pathLookup, workstationId, item.Workstation?.Name ?? "Kein Arbeitsplatz")
             : item.Workstation?.Name ?? "Kein Arbeitsplatz",
-        ProductionOrderText = item.ProductionOrder?.OrderNumber ?? "Kein Produktionsauftrag",
+        ProductionOrderText = item.ProductionOrder?.OrderNumber ?? (IndustryProfiles.Current.Id == IndustryProfiles.ProductionId ? "Kein Produktionsauftrag" : "—"),
         AcknowledgementText = item.AcknowledgedAtUtc.HasValue
             ? $"Bestätigt von {item.AcknowledgedBy} · {item.AcknowledgedAtUtc.Value.ToLocalTime():dd.MM.yyyy HH:mm}"
             : null,

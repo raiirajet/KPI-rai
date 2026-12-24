@@ -20,11 +20,26 @@ public sealed class SetupShiftDraft
     public string EndText { get; set; } = "15:30";
     public int BreakMinutes { get; set; } = 30;
 
+    /// <summary>Strenge HH:mm-Prüfung (00:00–23:59), keine Tages-/Sekunden-Angaben.</summary>
     public bool TryParseTimes(out TimeSpan start, out TimeSpan end)
     {
-        var startOk = TimeSpan.TryParse(StartText, out start);
-        var endOk = TimeSpan.TryParse(EndText, out end);
-        return startOk && endOk;
+        start = default;
+        end = default;
+        return TryParseClock(StartText, out start) && TryParseClock(EndText, out end)
+               && start != end;
+    }
+
+    public static bool TryParseClock(string? text, out TimeSpan value)
+    {
+        value = default;
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        var trimmed = text.Trim();
+        return (TimeSpan.TryParseExact(trimmed, @"h\:mm",
+                    System.Globalization.CultureInfo.InvariantCulture, out value) ||
+                TimeSpan.TryParseExact(trimmed, @"hh\:mm",
+                    System.Globalization.CultureInfo.InvariantCulture, out value))
+               && value >= TimeSpan.Zero && value < TimeSpan.FromDays(1);
     }
 }
 
@@ -70,6 +85,14 @@ public sealed class SetupWizardDraft
     public SetupRulesDraft Rules { get; } = new();
     /// <summary>Ein Name pro Zeile („Vorname Nachname“), optional.</summary>
     public string EmployeeNamesText { get; set; } = string.Empty;
+
+    // V16: übersprungene Schritte werden weder in der Zusammenfassung
+    // gezählt noch übernommen (früher erst beim Fertig-Klick geleert).
+    public bool SkipShifts { get; set; }
+    public bool SkipQualifications { get; set; }
+    public bool SkipStations { get; set; }
+    public bool SkipRules { get; set; }
+    public bool SkipEmployees { get; set; }
 
     /// <summary>
     /// Startwerte je Branche: Schicht- und Qualifikations-Vorschläge als
@@ -135,21 +158,25 @@ public sealed class SetupWizardDraft
     {
         get
         {
-            var stations = Stations.Where(x => !string.IsNullOrWhiteSpace(x.Name)).ToList();
+            var stations = SkipStations
+                ? new List<SetupStationDraft>()
+                : Stations.Where(x => !string.IsNullOrWhiteSpace(x.Name)).ToList();
             return
                 $"Branche: {Profile.DisplayName}\n" +
                 $"Firma: {(string.IsNullOrWhiteSpace(CompanyName) ? "—" : CompanyName.Trim())}" +
                 $"{(string.IsNullOrWhiteSpace(SiteName) ? string.Empty : $" · {SiteName.Trim()}")}\n" +
-                $"Schichten: {Shifts.Count(x => x.Enabled && !string.IsNullOrWhiteSpace(x.Name))} aktiv\n" +
-                $"Qualifikationen: {Qualifications.Count(x => x.Enabled && !string.IsNullOrWhiteSpace(x.Name))}\n" +
+                $"Schichten: {(SkipShifts ? "übersprungen" : Shifts.Count(x => x.Enabled && !string.IsNullOrWhiteSpace(x.Name)) + " aktiv")}\n" +
+                $"Qualifikationen: {(SkipQualifications ? "übersprungen" : Qualifications.Count(x => x.Enabled && !string.IsNullOrWhiteSpace(x.Name)).ToString())}\n" +
                 $"{StationSetup.RootLabel(Profile.Id)}en: {stations.Count}" +
                 (stations.Count > 0
                     ? $" ({string.Join(", ", stations.Select(x => x.Name.Trim()))})"
                     : string.Empty) + "\n" +
-                $"Regeln: Pikett {(Rules.RequiresOnCall ? "ja" : "nein")} · Ruhezeit {Rules.RestHours:0.#} h · " +
-                $"Mindestbesetzung {(Rules.MinimumStaffCritical ? "kritisch" : "Warnung")} · " +
-                $"Übergabe {(Rules.RequiresHandover ? "ja" : "nein")} · Feiertage {HolidayCalendar.Resolve(Rules.HolidayRegion).DisplayName} · Firmenfarbe {Rules.AccentColor}\n" +
-                $"Mitarbeitende: {EmployeeNames.Count} neu erfasst\n\n" +
+                (SkipRules
+                    ? "Regeln: übersprungen (bisherige Standards bleiben)\n"
+                    : $"Regeln: Pikett {(Rules.RequiresOnCall && Profile.Id == IndustryProfiles.HospitalId ? "ja" : "nein")} · Ruhezeit {IndustryScope.FiniteOr(Rules.RestHours, 11):0.#} h · " +
+                      $"Mindestbesetzung {(Rules.MinimumStaffCritical ? "kritisch" : "Warnung")} · " +
+                      $"Übergabe {(Rules.RequiresHandover ? "ja" : "nein")} · Feiertage {HolidayCalendar.Resolve(Rules.HolidayRegion).DisplayName} · Firmenfarbe {Rules.AccentColor}\n") +
+                $"Mitarbeitende: {(SkipEmployees ? "übersprungen" : EmployeeNames.Count + " neu erfasst")}\n\n" +
                 "Vorhandene Einträge werden nicht doppelt angelegt und nichts wird gelöscht. " +
                 "Alles bleibt später in den Einstellungen und Stammdaten änderbar.";
         }
@@ -186,12 +213,14 @@ public static class SetupWizardService
         using var db = new AppDbContext();
 
         // Schichten: fehlende anlegen, Zeiten der aktivierten übernehmen.
-        var shiftsByName = db.Shifts.ToList()
+        // V16: nur die gewählte Branche betrachten/stempeln.
+        var shiftsByName = IndustryScope.Visible(db.Shifts, profile.Id).ToList()
             .GroupBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
         var shiftsCreated = 0;
         var enabledShifts = new List<Shift>();
-        foreach (var shiftDraft in draft.Shifts.Where(x =>
+        foreach (var shiftDraft in (draft.SkipShifts
+                     ? Enumerable.Empty<SetupShiftDraft>() : draft.Shifts).Where(x =>
                      x.Enabled && !string.IsNullOrWhiteSpace(x.Name)))
         {
             if (!shiftDraft.TryParseTimes(out var start, out var end))
@@ -207,6 +236,7 @@ public static class SetupWizardService
             }
             var shift = new Shift
             {
+                IndustryProfileId = profile.Id,
                 Name = name, StartTime = start, EndTime = end,
                 BreakMinutes = Math.Clamp(shiftDraft.BreakMinutes, 0, 240)
             };
@@ -217,28 +247,30 @@ public static class SetupWizardService
         }
 
         // Qualifikationen: nur fehlende anlegen.
-        var existingQualifications = db.Qualifications.AsNoTracking()
+        var existingQualifications = IndustryScope.Visible(db.Qualifications, profile.Id).AsNoTracking()
             .Select(x => x.Name).ToList()
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var qualificationsCreated = 0;
-        foreach (var qualification in draft.Qualifications.Where(x =>
+        foreach (var qualification in (draft.SkipQualifications
+                     ? Enumerable.Empty<SetupQualificationDraft>() : draft.Qualifications).Where(x =>
                      x.Enabled && !string.IsNullOrWhiteSpace(x.Name)))
         {
             var name = qualification.Name.Trim();
             if (!existingQualifications.Add(name))
                 continue;
-            db.Qualifications.Add(new Qualification { Name = name });
+            db.Qualifications.Add(new Qualification { Name = name, IndustryProfileId = profile.Id });
             qualificationsCreated++;
         }
         db.SaveChanges();
 
         // Stationen selbst erstellt: vorhandene Namen nie überschreiben.
-        var workstations = db.Workstations.ToList();
+        var workstations = IndustryScope.Visible(db.Workstations, profile.Id).ToList();
         var stationsCreated = 0;
         var subUnitsCreated = 0;
         var structureDefaults = StationSetup.DefaultStructure(profile.Id);
         var rootType = StationSetup.RootLabel(profile.Id);
-        foreach (var stationDraft in draft.Stations.Where(x =>
+        foreach (var stationDraft in (draft.SkipStations
+                     ? Enumerable.Empty<SetupStationDraft>() : draft.Stations).Where(x =>
                      !string.IsNullOrWhiteSpace(x.Name)))
         {
             var name = stationDraft.Name.Trim();
@@ -255,9 +287,13 @@ public static class SetupWizardService
 
             var station = new Workstation
             {
+                IndustryProfileId = profile.Id,
                 Name = name,
                 Code = code,
-                Area = profile.AreaLabel,
+                // Bereich ist ein Wert, kein Feld-Label (V16): Standort oder Branche.
+                Area = string.IsNullOrWhiteSpace(draft.SiteName)
+                    ? profile.DisplayName
+                    : draft.SiteName.Trim(),
                 Type = rootType,
                 MinimumStaff = Math.Max(0, stationDraft.MinimumStaff),
                 OptimalStaff = Math.Max(Math.Max(0, stationDraft.MinimumStaff),
@@ -265,16 +301,17 @@ public static class SetupWizardService
                 MaximumStaff = Math.Max(Math.Max(0, stationDraft.OptimalStaff),
                     stationDraft.MinimumStaff),
                 IsActive = true,
-                RequiresOnCall = draft.Rules.RequiresOnCall,
-                RestHours = Math.Clamp(draft.Rules.RestHours, 0, 24),
+                RequiresOnCall = !draft.SkipRules && draft.Rules.RequiresOnCall &&
+                                 profile.Id == IndustryProfiles.HospitalId,
+                RestHours = Math.Clamp(IndustryScope.FiniteOr(draft.Rules.RestHours, 11), 0, 24),
                 MinimumStaffCritical = draft.Rules.MinimumStaffCritical,
-                RequiresHandover = draft.Rules.RequiresHandover,
+                RequiresHandover = !draft.SkipRules && draft.Rules.RequiresHandover,
                 OperatingDaysMask = profile.Id == IndustryProfiles.HospitalId
                     ? StationSetup.AllDaysMask
                     : StationSetup.WeekdaysMask,
                 SortOrder = workstations.Count(x => x.ParentWorkstationId is null)
             };
-            if (draft.Rules.RequiresOnCall)
+            if (station.RequiresOnCall)
             {
                 station.OnCallShiftId = enabledShifts
                     .FirstOrDefault(x => x.Name.Contains("Pikett",
@@ -299,6 +336,7 @@ public static class SetupWizardService
             {
                 var unitEntity = new Workstation
                 {
+                    IndustryProfileId = profile.Id,
                     Name = unit.Name, Type = unit.Type, Area = name,
                     ParentWorkstationId = station.Id, IsActive = true,
                     MinimumStaff = 0, OptimalStaff = 1, MaximumStaff = 2
@@ -311,6 +349,7 @@ public static class SetupWizardService
                 {
                     var childEntity = new Workstation
                     {
+                        IndustryProfileId = profile.Id,
                         Name = child.Name, Type = child.Type, Area = name,
                         ParentWorkstationId = unitEntity.Id, IsActive = true,
                         MinimumStaff = 0, OptimalStaff = 1, MaximumStaff = 1
@@ -322,8 +361,9 @@ public static class SetupWizardService
             }
             db.SaveChanges();
 
-            // Schichtregeln: aktivierte Schichten an den Betriebstagen freigeben.
-            foreach (var shift in enabledShifts)
+            // Schichtregeln: aktivierte Schichten an den Betriebstagen freigeben;
+            // Pikett ist keine normale Besetzung (V16).
+            foreach (var shift in enabledShifts.Where(x => !IndustryRules.IsOnCallShift(x.Name)))
             {
                 if (db.WorkstationShiftRules.Any(x =>
                         x.WorkstationId == station.Id && x.ShiftId == shift.Id))
@@ -355,7 +395,8 @@ public static class SetupWizardService
             .Select(x => int.TryParse(x.PersonnelNumber, out var number) ? number : 0)
             .DefaultIfEmpty(1000).Max();
         var employeesCreated = 0;
-        foreach (var fullName in draft.EmployeeNames)
+        foreach (var fullName in draft.SkipEmployees
+                     ? Enumerable.Empty<string>() : draft.EmployeeNames)
         {
             if (!existingEmployees.Add(fullName))
             {
@@ -375,6 +416,13 @@ public static class SetupWizardService
                 PersonnelNumber = personnelNumber,
                 FirstName = parts[0],
                 LastName = parts.Length > 1 ? parts[1] : string.Empty,
+                // Standard-Abteilung folgt der Branche, nicht immer Produktion.
+                Department = profile.Id switch
+                {
+                    IndustryProfiles.HospitalId => "Pflege",
+                    IndustryProfiles.OfficeId => "Büro",
+                    _ => "Produktion"
+                },
                 IsActive = true
             });
             employeesCreated++;
@@ -390,12 +438,17 @@ public static class SetupWizardService
                 settings.CompanyName = draft.CompanyName.Trim();
             if (!string.IsNullOrWhiteSpace(draft.SiteName))
                 settings.SiteName = draft.SiteName.Trim();
-            settings.DefaultRequiresOnCall = draft.Rules.RequiresOnCall;
-            settings.DefaultRestHours = Math.Clamp(draft.Rules.RestHours, 0, 24);
-            settings.DefaultMinimumStaffCritical = draft.Rules.MinimumStaffCritical;
-            settings.DefaultRequiresHandover = draft.Rules.RequiresHandover;
-            settings.HolidayRegion = HolidayCalendar.Resolve(draft.Rules.HolidayRegion).Id;
-            settings.AccentColor = ThemeService.NormalizeHex(draft.Rules.AccentColor);
+            if (!draft.SkipRules)
+            {
+                settings.DefaultRequiresOnCall = draft.Rules.RequiresOnCall &&
+                    profile.Id == IndustryProfiles.HospitalId;
+                settings.DefaultRestHours =
+                    Math.Clamp(IndustryScope.FiniteOr(draft.Rules.RestHours, 11), 0, 24);
+                settings.DefaultMinimumStaffCritical = draft.Rules.MinimumStaffCritical;
+                settings.DefaultRequiresHandover = draft.Rules.RequiresHandover;
+                settings.HolidayRegion = HolidayCalendar.Resolve(draft.Rules.HolidayRegion).Id;
+                settings.AccentColor = ThemeService.NormalizeHex(draft.Rules.AccentColor);
+            }
         });
 
         return new SetupWizardResult(

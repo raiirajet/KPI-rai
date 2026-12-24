@@ -171,8 +171,9 @@ public static class StationSetup
             var children = new List<StationChildSpec>();
             for (var j = 1; j <= subCount; j++)
             {
+                // V16: neutrales Muster als Fallback – kein „Bett“ ausserhalb Spital.
                 var subName = ApplyPattern(
-                    string.IsNullOrWhiteSpace(options.SubUnitNamePattern) ? "Bett {zimmer}.{n}" : options.SubUnitNamePattern,
+                    string.IsNullOrWhiteSpace(options.SubUnitNamePattern) ? "Untereinheit {einheit}.{n}" : options.SubUnitNamePattern,
                     j, unitNumber, stationName);
                 if (string.IsNullOrWhiteSpace(subName) || !taken.Add(subName))
                 {
@@ -274,6 +275,7 @@ public static class StationSetup
         target.ShowInPlanning = source.ShowInPlanning;
         target.OperatingDaysMask = source.OperatingDaysMask;
         target.StaffingRequirementsJson = source.StaffingRequirementsJson;
+        target.IndustryProfileId = source.IndustryProfileId;
     }
 
     /// <summary>Eindeutiger Name für ein Duplikat („Station A (Kopie)“, „… (Kopie 2)“).</summary>
@@ -291,6 +293,35 @@ public static class StationSetup
     /// Mindestbesetzung einer Station für eine bestimmte Schicht aus den
     /// Vorgaben; ohne Schicht-Vorgabe gilt die allgemeine Mindestbesetzung.
     /// </summary>
+    /// <summary>
+    /// V16: Schicht-Schnellwahl (1-/2-/3-Schicht) folgt den Vorlagen der
+    /// Branche statt der Startzeit-Sortierung. Pikett/Bereitschaft zählt
+    /// nie als normale Besetzung. Fehlen Vorlagen-Namen (eigene Schichten),
+    /// gelten die vorhandenen Nicht-Pikett-Schichten in Listenreihenfolge.
+    /// </summary>
+    public static IReadOnlyList<string> SelectPresetShiftNames(
+        string profileId, int count, IEnumerable<string> availableNames)
+    {
+        var available = availableNames
+            .Where(x => !string.IsNullOrWhiteSpace(x) && !IndustryRules.IsOnCallShift(x))
+            .ToList();
+        var templates = IndustryProfiles.Resolve(profileId).DefaultShifts
+            .Select(x => x.Name)
+            .Where(name => available.Any(x =>
+                string.Equals(x, name, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var ordered = templates.Count > 0
+            ? templates.Concat(available.Where(x => !templates.Any(t =>
+                string.Equals(t, x, StringComparison.OrdinalIgnoreCase)))).ToList()
+            : available;
+        return ordered.Take(Math.Clamp(count, 0, ordered.Count)).ToList();
+    }
+
+    /// <summary>Schichten, die eine neue Station der Branche standardmässig freigibt.</summary>
+    public static IReadOnlyList<string> DefaultStationShiftNames(
+        string profileId, IEnumerable<string> availableNames) =>
+        SelectPresetShiftNames(profileId, int.MaxValue, availableNames);
+
     public static int MinimumStaffForShift(Workstation station, int? shiftId)
     {
         if (shiftId is int id)

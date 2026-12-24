@@ -436,7 +436,7 @@ public partial class ProductionOrderManagementViewModel : ObservableObject
             desiredShiftId.HasValue &&
             Shifts.All(x => x.Id != desiredShiftId.Value))
         {
-            var existingShift = db.Shifts.AsNoTracking().FirstOrDefault(x => x.Id == desiredShiftId.Value);
+            var existingShift = IndustryScope.Visible(db.Shifts, IndustryProfiles.ProductionId).AsNoTracking().FirstOrDefault(x => x.Id == desiredShiftId.Value);
             if (existingShift is not null)
                 AddShiftOption(existingShift);
         }
@@ -463,7 +463,7 @@ public partial class ProductionOrderManagementViewModel : ObservableObject
         var shiftId = SelectedShift?.Id;
 
         Workstations.Clear();
-        foreach (var workstation in db.Workstations.AsNoTracking()
+        foreach (var workstation in IndustryScope.Visible(db.Workstations, IndustryProfiles.ProductionId).AsNoTracking()
                      .Where(x => x.IsActive)
                      .OrderBy(x => x.Name))
             Workstations.Add(new WorkstationOption { Id = workstation.Id, Name = workstation.Name });
@@ -476,7 +476,7 @@ public partial class ProductionOrderManagementViewModel : ObservableObject
     private int GetDefaultRequiredStaff(int id)
     {
         using var db = new AppDbContext();
-        return db.Workstations.AsNoTracking()
+        return IndustryScope.Visible(db.Workstations, IndustryProfiles.ProductionId).AsNoTracking()
             .Where(x => x.Id == id)
             .Select(x => x.OptimalStaff)
             .FirstOrDefault();

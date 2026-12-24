@@ -637,10 +637,17 @@ internal static partial class Program
         Check(office.Any(x => x.Severity == "Rot" && x.Title.Contains("Mindestbesetzung")),
             "Office team below minimum must be critical");
 
-        // Produktion: keine Branchen-Regeln.
-        Check(IndustryRules.Evaluate(IndustryProfiles.ProductionId, today, roots,
-                Array.Empty<IndustryRuleAssignment>()).Count == 0,
-            "Production profile must not get hospital/office rule warnings");
+        // V16 bewusst geändert: Mindestbesetzung gilt auch in der
+        // Produktion, aber ohne Pikett-/Ruhezeit-/Homeoffice-Regeln.
+        var productionIssues = IndustryRules.Evaluate(
+            IndustryProfiles.ProductionId, today, roots,
+            Array.Empty<IndustryRuleAssignment>());
+        Check(productionIssues.Any(x => x.Title.Contains("Mindestbesetzung")),
+            "Production minimum staffing must warn (V16)");
+        Check(productionIssues.All(x => !x.Title.Contains("Pikett") &&
+                                        !x.Title.Contains("Ruhezeit") &&
+                                        !x.Title.Contains("Homeoffice")),
+            "Production must not get hospital/office rule warnings");
     }
 
     private static void OnCallCalendarMonthGapsAndFairness()

@@ -248,7 +248,31 @@ public partial class LoginWindow : Window
         PasswordBox.Focus();
     }
 
+    private bool _submitRunning;
+
     private async void Submit_Click(object sender, RoutedEventArgs e)
+    {
+        // V16: Doppelklick-Schutz + Fehler nie unbehandelt aus async void.
+        if (_submitRunning)
+            return;
+        _submitRunning = true;
+        SubmitButton.IsEnabled = false;
+        try
+        {
+            await SubmitCoreAsync(sender, e);
+        }
+        catch (Exception ex)
+        {
+            SetStatus(FriendlyError.Describe(ex, "Anmeldung"));
+        }
+        finally
+        {
+            _submitRunning = false;
+            SubmitButton.IsEnabled = true;
+        }
+    }
+
+    private async Task SubmitCoreAsync(object sender, RoutedEventArgs e)
     {
         SetStatus(string.Empty);
 

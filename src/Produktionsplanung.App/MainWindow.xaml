@@ -229,6 +229,8 @@
 
                         <Button x:Name="PlanningGroupHeader" Content="PLANUNG" Tag="▾" Style="{StaticResource NavGroupHeaderStyle}" Click="TogglePlanningGroup_Click" Margin="0,12,0,3" />
                         <Button x:Name="PlanningCalendarButton" Tag="&#xE787;" Content="Planung" ToolTip="Planung · Tag, Woche und Monat" CommandParameter="#A78BFA" Style="{StaticResource NavButtonStyle}" Click="ShowPlanningCalendar_Click" />
+                        <Button x:Name="DayPlanningButton" Tag="&#xE787;" Content="Tagesplanung" ToolTip="Tagesplanung" CommandParameter="#A78BFA" Style="{StaticResource NavButtonStyle}" Click="ShowDayPlanning_Click" />
+                        <Button x:Name="WeekPlanningButton" Tag="&#xE787;" Content="Wochenplanung" ToolTip="Wochenplanung" CommandParameter="#A78BFA" Style="{StaticResource NavButtonStyle}" Click="ShowWeekPlanning_Click" />
                         <Button x:Name="OnCallCalendarButton" Tag="&#xE823;" Content="Pikett-Kalender" ToolTip="Pikett-Kalender" CommandParameter="#F472B6" Style="{StaticResource NavButtonStyle}" Click="ShowOnCallCalendar_Click" />
                         <Button x:Name="ShiftHandoverButton" Tag="&#xE8AB;" Content="Schichtübergabe" ToolTip="Offene Schichtübergaben" CommandParameter="#EF4444" Style="{StaticResource NavButtonStyle}" Click="ShowShiftHandover_Click" />
                         <Button x:Name="WhatIfPlanningButton" Tag="&#xE9D9;" Content="What-if-Simulation" ToolTip="Personalengpässe simulieren" CommandParameter="#8B5CF6" Style="{StaticResource NavButtonStyle}" Click="ShowWhatIfPlanning_Click" />

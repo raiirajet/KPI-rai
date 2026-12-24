@@ -29,7 +29,7 @@ public partial class DayPlanningViewModel
 
         using var db = new AppDbContext();
         var employee = db.Employees.AsNoTracking().FirstOrDefault(x => x.Id == employeeId && x.IsActive);
-        var shift = db.Shifts.AsNoTracking().FirstOrDefault(x => x.Id == coverage.ShiftId.Value);
+        var shift = IndustryScope.Visible(db.Shifts).AsNoTracking().FirstOrDefault(x => x.Id == coverage.ShiftId.Value);
         if (employee is null || shift is null)
         {
             StatusMessage = "Mitarbeiter oder Schicht wurde nicht mehr gefunden.";

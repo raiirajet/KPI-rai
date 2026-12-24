@@ -10,6 +10,17 @@ namespace Produktionsplanung.App.ViewModels;
 
 public partial class DayPlanningViewModel : ObservableObject
 {
+    /// <summary>Auftragsabdeckung/Auto-Besetzen Auftrag nur Produktion (V16).</summary>
+    public bool ShowProductionModules =>
+        IndustryProfiles.Current.Id == IndustryProfiles.ProductionId;
+    public string PlanningTitle => NavigationStructure.DayPlanningLabel;
+    public string StaffingHint => IndustryProfiles.Current.Id switch
+    {
+        IndustryProfiles.HospitalId => "Mitarbeiter auf Station/Zimmer ziehen oder unten Einsatz erfassen.",
+        IndustryProfiles.OfficeId => "Mitarbeiter auf Team/Arbeitsplatz ziehen oder unten Einsatz erfassen.",
+        _ => "Mitarbeiter auf Linie/Maschine ziehen oder unten Einsatz erfassen."
+    };
+
     public ObservableCollection<EmployeeOption> Employees { get; } = new();
     public ObservableCollection<WorkstationOption> Workstations { get; } = new();
     public ObservableCollection<ShiftOption> Shifts { get; } = new();
@@ -135,9 +146,9 @@ public partial class DayPlanningViewModel : ObservableObject
         StatusMessage = string.Empty;
     }
 
-    [RelayCommand] private void PreviousDay() => SelectedDate = SelectedDate.AddDays(-1);
+    [RelayCommand] private void PreviousDay() => SelectedDate = IndustryScope.AddDaysSafe(SelectedDate, -1);
     [RelayCommand] private void Today() => SelectedDate = DateTime.Today;
-    [RelayCommand] private void NextDay() => SelectedDate = SelectedDate.AddDays(1);
+    [RelayCommand] private void NextDay() => SelectedDate = IndustryScope.AddDaysSafe(SelectedDate, 1);
 
     [RelayCommand]
     private void Refresh()
@@ -218,7 +229,14 @@ public partial class DayPlanningViewModel : ObservableObject
         }
         else
         {
-            entity = db.PlanningAssignments.First(x => x.Id == SelectedAssignment.Id);
+            var existing = db.PlanningAssignments.FirstOrDefault(x => x.Id == SelectedAssignment.Id);
+            if (existing is null)
+            {
+                StatusMessage = "Der Einsatz wurde nicht mehr gefunden. Liste wurde aktualisiert.";
+                LoadDay();
+                return;
+            }
+            entity = existing;
         }
 
         entity.EmployeeId = SelectedEmployee.Id;
@@ -287,7 +305,7 @@ public partial class DayPlanningViewModel : ObservableObject
         // Baum-Reihenfolge (Kinder unter Eltern); Auswahl zeigt den Pfad,
         // damit gleichnamige Zimmer/Betten/Maschinen unterscheidbar sind.
         // Stations-Vorgabe „Im Dienstplan sichtbar“ (V10) respektieren.
-        var activeWorkstations = db.Workstations.AsNoTracking()
+        var activeWorkstations = IndustryScope.Visible(db.Workstations).AsNoTracking()
             .Where(x => x.IsActive && x.ShowInPlanning)
             .ToList();
         foreach (var workstation in WorkstationHierarchy.SortTree(activeWorkstations))
@@ -337,7 +355,7 @@ public partial class DayPlanningViewModel : ObservableObject
         using var db = new AppDbContext();
         // Pfade über alle Arbeitsplätze (auch inaktive Eltern), Baum-Position
         // für die Sortierung der Zuweisungen.
-        var allWorkstations = db.Workstations.AsNoTracking().ToList();
+        var allWorkstations = IndustryScope.Visible(db.Workstations).AsNoTracking().ToList();
         var pathLookup = WorkstationHierarchy.BuildPathLookup(allWorkstations);
         var rootLookup = WorkstationHierarchy.BuildRootLookup(allWorkstations);
         RefreshRootOptions(allWorkstations);
@@ -350,6 +368,7 @@ public partial class DayPlanningViewModel : ObservableObject
             .Include(x => x.Shift)
             .Where(x => x.Date.Date == SelectedDate.Date)
             .AsEnumerable()
+            .Where(x => treeOrder.ContainsKey(x.WorkstationId))
             .OrderBy(x => treeOrder.TryGetValue(x.WorkstationId, out var index) ? index : int.MaxValue)
             .ThenBy(x => x.StartTime)
             .ThenBy(x => x.Employee.LastName)
@@ -394,7 +413,7 @@ public partial class DayPlanningViewModel : ObservableObject
         IReadOnlyDictionary<int, WorkstationRootRef> rootLookup)
     {
         Staffing.Clear();
-        var activeWorkstations = db.Workstations.AsNoTracking()
+        var activeWorkstations = IndustryScope.Visible(db.Workstations).AsNoTracking()
             .Where(x => x.IsActive)
             .ToList();
         var workstations = WorkstationHierarchy.SortTree(activeWorkstations);

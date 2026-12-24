@@ -5,7 +5,8 @@ public sealed record IndustryRuleAssignment(
     int EmployeeId, string EmployeeName, DateTime Date,
     TimeSpan StartTime, TimeSpan EndTime, string? ShiftName,
     int? WorkstationId, string? WorkstationType,
-    int? RootWorkstationId = null);
+    int? RootWorkstationId = null,
+    IReadOnlyCollection<int>? QualificationIds = null);
 
 /// <summary>
 /// Oberste Ebene (Station/Team) mit Besetzung und den selbst definierten
@@ -18,7 +19,10 @@ public sealed record IndustryRuleRoot(
     bool MinimumCritical = true,
     double RestHours = IndustryRules.MinimumRestHours,
     int OperatingDaysMask = StationSetup.AllDaysMask,
-    string? OnCallShiftName = null);
+    string? OnCallShiftName = null,
+    IReadOnlyList<StationQualificationRequirement>? QualificationRequirements = null,
+    bool RequiresHandover = false,
+    bool HasHandoverToday = true);
 
 public sealed record IndustryRuleIssue(
     string Severity, string Title, string Message, int? WorkstationId);
@@ -49,21 +53,63 @@ public static class IndustryRules
     {
         var issues = new List<IndustryRuleIssue>();
         var profile = IndustryProfiles.Resolve(profileId);
-        if (profile.Id == IndustryProfiles.ProductionId)
-            return issues;
 
-        // Mindestbesetzung je oberster Ebene (Station/Team); Schweregrad und
+        // V16: Mindestbesetzung gilt in allen Branchen (Produktion ohne
+        // Pikett-Regel). Schweregrad und
         // Betriebstage folgen den Stations-Vorgaben (Standard: kritisch).
         foreach (var root in roots.Where(x => x.MinimumStaff > 0 && x.PlannedStaff < x.MinimumStaff
                                               && StationSetup.IsOperatingDay(x.OperatingDaysMask, today.DayOfWeek)))
         {
             issues.Add(new IndustryRuleIssue(
                 root.MinimumCritical ? "Rot" : "Gelb",
-                profile.Id == IndustryProfiles.HospitalId
-                    ? $"Mindestbesetzung unterschritten · {root.Name}"
-                    : $"Team unter Mindestbesetzung · {root.Name}",
+                profile.Id == IndustryProfiles.OfficeId
+                    ? $"Team unter Mindestbesetzung · {root.Name}"
+                    : $"Mindestbesetzung unterschritten · {root.Name}",
                 $"{root.Name}: {root.PlannedStaff}/{root.MinimumStaff} Personen eingeplant " +
                 $"({root.MinimumStaff - root.PlannedStaff} fehlen zur Mindestbesetzung).",
+                root.WorkstationId));
+        }
+
+        // V16: „Geforderte Qualifikationen (Mindestanzahl)“ auswerten –
+        // heute eingeplante Personen je oberster Ebene zählen.
+        foreach (var root in roots.Where(x =>
+                     StationSetup.IsOperatingDay(x.OperatingDaysMask, today.DayOfWeek)))
+        {
+            foreach (var requirement in root.QualificationRequirements
+                         ?? Array.Empty<StationQualificationRequirement>())
+            {
+                if (requirement.MinimumCount <= 0)
+                    continue;
+                var planned = assignments
+                    .Where(x => x.Date.Date == today.Date &&
+                                (x.RootWorkstationId == root.WorkstationId ||
+                                 x.WorkstationId == root.WorkstationId) &&
+                                x.QualificationIds is not null &&
+                                x.QualificationIds.Contains(requirement.QualificationId))
+                    .Select(x => x.EmployeeId)
+                    .Distinct()
+                    .Count();
+                if (planned >= requirement.MinimumCount)
+                    continue;
+                issues.Add(new IndustryRuleIssue(
+                    root.MinimumCritical ? "Rot" : "Gelb",
+                    $"Qualifikation unter Mindestanzahl · {root.Name}",
+                    $"{root.Name}: Qualifikation „{requirement.QualificationName}“ " +
+                    $"{planned}/{requirement.MinimumCount} Personen eingeplant " +
+                    $"({requirement.MinimumCount - planned} fehlen).",
+                    root.WorkstationId));
+            }
+        }
+
+        // V16: Schichtübergabe nötig, aber heute keine Übergabe erfasst.
+        foreach (var root in roots.Where(x => x.RequiresHandover && !x.HasHandoverToday
+                                              && x.PlannedStaff > 0
+                                              && StationSetup.IsOperatingDay(x.OperatingDaysMask, today.DayOfWeek)))
+        {
+            issues.Add(new IndustryRuleIssue(
+                "Gelb",
+                $"Schichtübergabe fehlt · {root.Name}",
+                $"{root.Name}: Schichtübergabe ist als nötig markiert, für heute ist aber keine Übergabe erfasst.",
                 root.WorkstationId));
         }
 

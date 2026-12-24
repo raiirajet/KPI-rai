@@ -30,7 +30,7 @@ public partial class PlanningCalendarViewModel : ObservableObject
     [ObservableProperty] private int selectedViewIndex = 1;
     [ObservableProperty] private string searchText = string.Empty;
     [ObservableProperty] private bool showAssignments = true;
-    [ObservableProperty] private bool showOrders = true;
+    [ObservableProperty] private bool showOrders = IndustryProfiles.Current.Id == IndustryProfiles.ProductionId;
     [ObservableProperty] private bool showAbsences = true;
     [ObservableProperty] private bool showOperatingCalendar = true;
     [ObservableProperty] private bool showWeekends = true;
@@ -41,6 +41,10 @@ public partial class PlanningCalendarViewModel : ObservableObject
     [ObservableProperty] private int absenceCount;
     [ObservableProperty] private int availableEmployeeCount;
     [ObservableProperty] private int understaffedOrderCount;
+
+    /// <summary>Produktionsaufträge/Slots gibt es nur im Produktions-Profil (V16).</summary>
+    public bool ShowProductionModules =>
+        IndustryProfiles.Current.Id == IndustryProfiles.ProductionId;
 
     public PlanningCalendarViewModel() => ReloadData();
 
@@ -57,9 +61,13 @@ public partial class PlanningCalendarViewModel : ObservableObject
     public string VisibleEntryCompactText => $"{DayAllDayEntries.Count + DayTimedEntries.Count} Einträge";
     public int MonthColumnCount => ShowWeekends ? 7 : 5;
 
-    public string DayCoverageText => UnderstaffedOrderCount == 0
-        ? "Alle Produktionsschichten sind personell gedeckt oder haben keinen Fehlbestand."
-        : $"{UnderstaffedOrderCount} Produktionsschicht(en) sind noch unterbesetzt.";
+    public string DayCoverageText => !ShowProductionModules
+        ? IndustryProfiles.Current.Id == IndustryProfiles.HospitalId
+            ? "Dienstplan-Übersicht: Einsätze und Abwesenheiten des gewählten Tages."
+            : "Arbeitsplan-Übersicht: Einsätze und Abwesenheiten des gewählten Tages."
+        : UnderstaffedOrderCount == 0
+            ? "Alle Produktionsschichten sind personell gedeckt oder haben keinen Fehlbestand."
+            : $"{UnderstaffedOrderCount} Produktionsschicht(en) sind noch unterbesetzt.";
 
     public string VisibleEntryText
     {
@@ -112,9 +120,9 @@ public partial class PlanningCalendarViewModel : ObservableObject
     {
         SelectedDate = SelectedViewIndex switch
         {
-            0 => SelectedDate.AddDays(-1),
-            1 => SelectedDate.AddDays(-7),
-            _ => SelectedDate.AddMonths(-1)
+            0 => IndustryScope.AddDaysSafe(SelectedDate, -1),
+            1 => IndustryScope.AddDaysSafe(SelectedDate, -7),
+            _ => IndustryScope.AddMonthsSafe(SelectedDate, -1)
         };
     }
 
@@ -123,9 +131,9 @@ public partial class PlanningCalendarViewModel : ObservableObject
     {
         SelectedDate = SelectedViewIndex switch
         {
-            0 => SelectedDate.AddDays(1),
-            1 => SelectedDate.AddDays(7),
-            _ => SelectedDate.AddMonths(1)
+            0 => IndustryScope.AddDaysSafe(SelectedDate, 1),
+            1 => IndustryScope.AddDaysSafe(SelectedDate, 7),
+            _ => IndustryScope.AddMonthsSafe(SelectedDate, 1)
         };
     }
 
@@ -141,7 +149,7 @@ public partial class PlanningCalendarViewModel : ObservableObject
     {
         SearchText = string.Empty;
         ShowAssignments = true;
-        ShowOrders = true;
+        ShowOrders = ShowProductionModules;
         ShowAbsences = true;
         ShowOperatingCalendar = true;
         ShowWeekends = true;
@@ -159,6 +167,11 @@ public partial class PlanningCalendarViewModel : ObservableObject
 
     public bool AssignEmployeeToProduction(int employeeId, CalendarEntryRow? entry)
     {
+        if (!ShowProductionModules)
+        {
+            StatusMessage = "Einsätze bitte in der Tages- oder Wochenplanung erstellen.";
+            return false;
+        }
         if (entry is null || entry.EntryType != "Auftrag")
         {
             StatusMessage = "Mitarbeiter bitte direkt auf einen Produktionsauftrag ziehen.";
@@ -202,16 +215,23 @@ public partial class PlanningCalendarViewModel : ObservableObject
     {
         var (rangeStart, rangeEnd) = GetLoadRange();
         using var db = new AppDbContext();
-        ProductionScheduleService.EnsureMissingRunSlots(db);
+        if (ShowProductionModules)
+            ProductionScheduleService.EnsureMissingRunSlots(db);
 
+        var visibleWorkstationIds = IndustryScope.Visible(db.Workstations)
+            .Select(x => x.Id).ToHashSet();
         assignments = db.PlanningAssignments.AsNoTracking()
             .Include(x => x.Employee)
             .Include(x => x.Workstation)
             .Include(x => x.Shift)
             .Where(x => x.Date.Date >= rangeStart && x.Date.Date <= rangeEnd)
+            .ToList()
+            .Where(x => visibleWorkstationIds.Contains(x.WorkstationId))
             .ToList();
 
-        runSlots = db.ProductionRunSlots.AsNoTracking()
+        runSlots = !ShowProductionModules
+            ? new List<ProductionRunSlot>()
+            : db.ProductionRunSlots.AsNoTracking()
             .Include(x => x.Shift)
             .Include(x => x.ProductionOrder)
                 .ThenInclude(x => x.Workstation)
@@ -233,7 +253,9 @@ public partial class PlanningCalendarViewModel : ObservableObject
             .ThenBy(x => x.FirstName)
             .ToList();
 
-        coverageByRunSlotId = ProductionOrderCoverageService.Load(rangeStart, rangeEnd)
+        coverageByRunSlotId = (ShowProductionModules
+                ? ProductionOrderCoverageService.Load(rangeStart, rangeEnd)
+                : new List<ProductionOrderCoverageRow>())
             .Where(x => x.RunSlotId > 0)
             .ToDictionary(x => x.RunSlotId);
 

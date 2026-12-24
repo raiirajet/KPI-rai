@@ -86,12 +86,18 @@ public static class CentralDatabaseService
                      {
                          $"ALTER TABLE \"{schema}\".\"Shifts\" ADD COLUMN IF NOT EXISTS \"Color\" text NOT NULL DEFAULT '';",
                          $"ALTER TABLE \"{schema}\".\"Shifts\" ADD COLUMN IF NOT EXISTS \"ShortCode\" text NOT NULL DEFAULT '';",
+                         $"ALTER TABLE \"{schema}\".\"Qualifications\" ADD COLUMN IF NOT EXISTS \"IndustryProfileId\" text NULL;",
+                         $"ALTER TABLE \"{schema}\".\"Shifts\" ADD COLUMN IF NOT EXISTS \"IndustryProfileId\" text NULL;",
+                         $"ALTER TABLE \"{schema}\".\"Workstations\" ADD COLUMN IF NOT EXISTS \"IndustryProfileId\" text NULL;",
                          $"ALTER TABLE \"{schema}\".\"Employees\" ADD COLUMN IF NOT EXISTS \"HourlyRate\" double precision NOT NULL DEFAULT 0;"
                      })
             {
                 await central.Database.ExecuteSqlRawAsync(statement, cancellationToken);
             }
         }
+
+        // V16: Branchen-Zuordnung auch zentral einmalig migrieren.
+        IndustryScope.MigrateUnassigned(central);
 
         if (!await central.UserAccounts.AsNoTracking().AnyAsync(cancellationToken))
         {

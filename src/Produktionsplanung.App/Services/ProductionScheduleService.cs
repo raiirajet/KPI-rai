@@ -54,7 +54,8 @@ public static class ProductionScheduleService
     public static IReadOnlyList<ProductionScheduleSlotDefinition> BuildPreview(DateTime startDate, int workstationId, int startShiftId, int shiftCount)
     {
         using var db = new AppDbContext();
-        var shifts = db.Shifts.AsNoTracking().ToList();
+        // Produktionsaufträge nutzen nur Produktions-Schichten (V16).
+        var shifts = IndustryScope.Visible(db.Shifts, IndustryProfiles.ProductionId).AsNoTracking().ToList();
         var rules = db.WorkstationShiftRules.AsNoTracking().Where(x => x.WorkstationId == workstationId).ToList();
         var operatingDays = db.OperatingCalendarDays.AsNoTracking().Where(x => x.Date.Date >= startDate.Date && x.Date.Date <= startDate.Date.AddDays(MaxSearchDays)).ToList();
         return Build(startDate, startShiftId, shiftCount, shifts, rules, operatingDays);
@@ -62,7 +63,7 @@ public static class ProductionScheduleService
 
     public static IReadOnlyList<Shift> LoadAllowedShiftsForDate(AppDbContext db, int workstationId, DateTime date)
     {
-        var shifts = db.Shifts.AsNoTracking().AsEnumerable().OrderBy(x => x.StartTime).ThenBy(x => x.Name).ToList();
+        var shifts = IndustryScope.Visible(db.Shifts).AsNoTracking().AsEnumerable().OrderBy(x => x.StartTime).ThenBy(x => x.Name).ToList();
         var rules = db.WorkstationShiftRules.AsNoTracking().Where(x => x.WorkstationId == workstationId).ToList();
         var operatingDay = db.OperatingCalendarDays.AsNoTracking().FirstOrDefault(x => x.Date.Date == date.Date);
         var calendar = operatingDay is null ? new Dictionary<DateTime, OperatingCalendarDay>() : new Dictionary<DateTime, OperatingCalendarDay> { [date.Date] = operatingDay };
@@ -87,7 +88,7 @@ public static class ProductionScheduleService
     public static void SyncRunSlots(AppDbContext db, ProductionOrder order)
     {
         if (!order.ShiftId.HasValue) return;
-        var shifts = db.Shifts.AsNoTracking().ToList();
+        var shifts = IndustryScope.Visible(db.Shifts, IndustryProfiles.ProductionId).AsNoTracking().ToList();
         var rules = db.WorkstationShiftRules.AsNoTracking().Where(x => x.WorkstationId == order.WorkstationId).ToList();
         var operatingDays = db.OperatingCalendarDays.AsNoTracking().Where(x => x.Date.Date >= order.PlannedDate.Date && x.Date.Date <= order.PlannedDate.Date.AddDays(MaxSearchDays)).ToList();
         var definitions = Build(order.PlannedDate, order.ShiftId.Value, order.PlannedShiftCount, shifts, rules, operatingDays);

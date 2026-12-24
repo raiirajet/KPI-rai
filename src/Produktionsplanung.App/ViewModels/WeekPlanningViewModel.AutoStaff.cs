@@ -84,7 +84,11 @@ public partial class WeekPlanningViewModel
             AutoStaffPreviewLines.Add("⚠ Offen: " + gap);
         foreach (var warning in _autoStaffResult.Warnings)
             AutoStaffPreviewLines.Add("⚠ " + warning);
-        if (AutoStaffPreviewLines.Count == 0)
+        if (slots.Count == 0)
+            AutoStaffPreviewLines.Add(_weekWorkstations.Count == 0
+                ? "Keine Arbeitsplätze in dieser Branche – bitte zuerst unter Arbeitsplätze anlegen."
+                : "Keine offenen Schichten mit Optimal-Besetzung – bitte Optimal-Besetzung und freigegebene Schichten prüfen.");
+        else if (AutoStaffPreviewLines.Count == 0)
             AutoStaffPreviewLines.Add("Keine offenen Schichten – die Woche ist bis Optimal besetzt ✓");
         AutoStaffSummary = "Vorschau Auto-Besetzen: " + _autoStaffResult.SummaryText +
                            " Erst „Übernehmen“ speichert die Vorschläge.";

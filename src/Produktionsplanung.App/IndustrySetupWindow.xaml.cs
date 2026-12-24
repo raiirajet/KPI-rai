@@ -19,10 +19,6 @@ public partial class IndustrySetupWindow : Window
 {
     private readonly SetupWizardDraft draft;
     private int stepIndex;
-    private bool skipShifts;
-    private bool skipQualifications;
-    private bool skipStations;
-    private bool skipEmployees;
 
     public IndustrySetupWindow()
     {
@@ -149,19 +145,21 @@ public partial class IndustrySetupWindow : Window
         draft.Rules.RequiresOnCall = RulesOnCallCheck.IsChecked == true;
         draft.Rules.MinimumStaffCritical = RulesCriticalCheck.IsChecked == true;
         draft.Rules.RequiresHandover = RulesHandoverCheck.IsChecked == true;
-        if (double.TryParse(RulesRestHoursBox.Text.Replace(',', '.'),
-                NumberStyles.Float, CultureInfo.InvariantCulture, out var restHours))
+        if (IndustryScope.TryParseFinite(RulesRestHoursBox.Text, out var restHours))
             draft.Rules.RestHours = Math.Clamp(restHours, 0, 24);
+        // Pikett gibt es nur im Spital-Profil.
+        if (draft.Profile.Id != IndustryProfiles.HospitalId)
+            draft.Rules.RequiresOnCall = false;
         if (RulesHolidayRegionCombo.SelectedItem is HolidayCalendar.Region region)
             draft.Rules.HolidayRegion = region.Id;
         draft.Rules.AccentColor = ThemeService.NormalizeHex(RulesAccentColorBox.Text);
-        draft.EmployeeNamesText = skipEmployees ? string.Empty : EmployeeNamesBox.Text;
+        draft.EmployeeNamesText = EmployeeNamesBox.Text;
     }
 
     private string? ValidateStep()
     {
         var key = SetupWizardSteps.All[stepIndex].Key;
-        if (key == "schichten" && !skipShifts)
+        if (key == "schichten" && !draft.SkipShifts)
         {
             foreach (var shift in draft.Shifts.Where(x =>
                          x.Enabled && !string.IsNullOrWhiteSpace(x.Name)))
@@ -170,15 +168,24 @@ public partial class IndustrySetupWindow : Window
                     return $"Bitte Zeiten für „{shift.Name}“ als HH:mm eingeben (z. B. 07:00).";
             }
         }
-        if (key == "regeln" &&
-            !double.TryParse(RulesRestHoursBox.Text.Replace(',', '.'),
-                NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+        if (key == "regeln" && !draft.SkipRules &&
+            !IndustryScope.TryParseFinite(RulesRestHoursBox.Text, out _))
             return "Bitte die Ruhezeit als Zahl in Stunden eingeben (z. B. 11).";
         return null;
     }
 
     private void Next_Click(object sender, RoutedEventArgs e)
     {
+        // „Weiter“ nach einem früheren Überspringen hebt das Überspringen
+        // für diesen Schritt wieder auf (V16).
+        switch (SetupWizardSteps.All[stepIndex].Key)
+        {
+            case "schichten": draft.SkipShifts = false; break;
+            case "qualifikationen": draft.SkipQualifications = false; break;
+            case "stationen": draft.SkipStations = false; break;
+            case "regeln": draft.SkipRules = false; break;
+            case "mitarbeitende": draft.SkipEmployees = false; break;
+        }
         if (ValidateStep() is { } error)
         {
             MessageBox.Show(this, error, "Einrichtung",
@@ -210,10 +217,11 @@ public partial class IndustrySetupWindow : Window
     {
         switch (SetupWizardSteps.All[stepIndex].Key)
         {
-            case "schichten": skipShifts = true; break;
-            case "qualifikationen": skipQualifications = true; break;
-            case "stationen": skipStations = true; break;
-            case "mitarbeitende": skipEmployees = true; break;
+            case "schichten": draft.SkipShifts = true; break;
+            case "qualifikationen": draft.SkipQualifications = true; break;
+            case "stationen": draft.SkipStations = true; break;
+            case "regeln": draft.SkipRules = true; break;
+            case "mitarbeitende": draft.SkipEmployees = true; break;
         }
         if (stepIndex < SetupWizardSteps.Count - 1)
         {
@@ -245,12 +253,6 @@ public partial class IndustrySetupWindow : Window
         try
         {
             SyncDraftFromInputs();
-            if (skipShifts)
-                draft.Shifts.Clear();
-            if (skipQualifications)
-                draft.Qualifications.Clear();
-            if (skipStations)
-                draft.Stations.Clear();
             var result = SetupWizardService.Apply(draft);
             MessageBox.Show(this, result.Summary, "Einrichtung",
                 MessageBoxButton.OK, MessageBoxImage.Information);

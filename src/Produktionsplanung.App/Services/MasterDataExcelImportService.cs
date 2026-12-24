@@ -137,10 +137,10 @@ public static class MasterDataExcelImportService
 
                 foreach (var (qualificationName, level) in skillSpecs)
                 {
-                    var qualification = db.Qualifications.FirstOrDefault(x => x.Name.ToLower() == qualificationName.ToLower());
+                    var qualification = IndustryScope.Visible(db.Qualifications).FirstOrDefault(x => x.Name.ToLower() == qualificationName.ToLower());
                     if (qualification is null)
                     {
-                        qualification = new Qualification { Name = qualificationName };
+                        qualification = new Qualification { Name = qualificationName, IndustryProfileId = IndustryScope.CurrentId };
                         db.Qualifications.Add(qualification);
                         db.SaveChanges();
                     }
@@ -202,9 +202,9 @@ public static class MasterDataExcelImportService
                 if (qualificationName.Length > 0 && !QualificationLevelCatalog.IsSupportedRequirementLevel(requiredLevel))
                     throw new InvalidOperationException("SkillLevel muss zwischen 1 und 5 liegen.");
 
-                var workstation = db.Workstations.FirstOrDefault(x => x.Name == name);
+                var workstation = IndustryScope.Visible(db.Workstations).FirstOrDefault(x => x.Name == name);
                 var isNew = workstation is null;
-                workstation ??= new Workstation { Name = name };
+                workstation ??= new Workstation { Name = name, IndustryProfileId = IndustryScope.CurrentId };
                 if (isNew) db.Workstations.Add(workstation);
 
                 workstation.Area = Cell(ws, row, map, "Bereich");
@@ -220,10 +220,10 @@ public static class MasterDataExcelImportService
                 }
                 else
                 {
-                    var qualification = db.Qualifications.FirstOrDefault(x => x.Name.ToLower() == qualificationName.ToLower());
+                    var qualification = IndustryScope.Visible(db.Qualifications).FirstOrDefault(x => x.Name.ToLower() == qualificationName.ToLower());
                     if (qualification is null)
                     {
-                        qualification = new Qualification { Name = qualificationName };
+                        qualification = new Qualification { Name = qualificationName, IndustryProfileId = IndustryScope.CurrentId };
                         db.Qualifications.Add(qualification);
                         db.SaveChanges();
                     }
@@ -266,9 +266,9 @@ public static class MasterDataExcelImportService
                 if (start == end) throw new InvalidOperationException("Start und Ende dürfen nicht identisch sein.");
                 if (breakMinutes is < 0 or > 1440) throw new InvalidOperationException("PauseMinuten ist ungültig.");
 
-                var shift = db.Shifts.FirstOrDefault(x => x.Name == name);
+                var shift = IndustryScope.Visible(db.Shifts).FirstOrDefault(x => x.Name == name);
                 var isNew = shift is null;
-                shift ??= new Shift { Name = name };
+                shift ??= new Shift { Name = name, IndustryProfileId = IndustryScope.CurrentId };
                 if (isNew) db.Shifts.Add(shift);
                 shift.StartTime = start;
                 shift.EndTime = end;
@@ -305,9 +305,9 @@ public static class MasterDataExcelImportService
             {
                 workstationName = Required(workstationName, "Arbeitsplatz");
                 shiftName = Required(shiftName, "Schicht");
-                var workstation = db.Workstations.FirstOrDefault(x => x.Name == workstationName)
+                var workstation = IndustryScope.Visible(db.Workstations).FirstOrDefault(x => x.Name == workstationName)
                     ?? throw new InvalidOperationException("Arbeitsplatz nicht gefunden.");
-                var shift = db.Shifts.FirstOrDefault(x => x.Name == shiftName)
+                var shift = IndustryScope.Visible(db.Shifts).FirstOrDefault(x => x.Name == shiftName)
                     ?? throw new InvalidOperationException("Schicht nicht gefunden.");
 
                 var rule = db.WorkstationShiftRules.FirstOrDefault(x => x.WorkstationId == workstation.Id && x.ShiftId == shift.Id);
@@ -370,9 +370,9 @@ public static class MasterDataExcelImportService
 
                 var workstationName = Required(Cell(ws, row, map, "Arbeitsplatz"), "Arbeitsplatz");
                 var shiftName = Required(Cell(ws, row, map, "Schicht"), "Schicht");
-                var workstation = db.Workstations.FirstOrDefault(x => x.Name == workstationName && x.IsActive)
+                var workstation = IndustryScope.Visible(db.Workstations).FirstOrDefault(x => x.Name == workstationName && x.IsActive)
                     ?? throw new InvalidOperationException("Aktiver Arbeitsplatz nicht gefunden.");
-                var shift = db.Shifts.FirstOrDefault(x => x.Name == shiftName)
+                var shift = IndustryScope.Visible(db.Shifts).FirstOrDefault(x => x.Name == shiftName)
                     ?? throw new InvalidOperationException("Schicht nicht gefunden.");
 
                 var date = Date(ws, row, map, "Datum", "Datum");
@@ -390,7 +390,7 @@ public static class MasterDataExcelImportService
                     throw new InvalidOperationException("Priorität muss Niedrig, Normal, Hoch oder Dringend sein.");
                 priority = Priorities.First(x => x.Equals(priority, StringComparison.OrdinalIgnoreCase));
 
-                var shifts = db.Shifts.AsNoTracking().ToList();
+                var shifts = IndustryScope.Visible(db.Shifts).AsNoTracking().ToList();
                 var rules = db.WorkstationShiftRules.AsNoTracking().Where(x => x.WorkstationId == workstation.Id).ToList();
                 var operatingDays = db.OperatingCalendarDays.AsNoTracking()
                     .Where(x => x.Date.Date >= date && x.Date.Date <= date.AddDays(730)).ToList();
@@ -511,8 +511,9 @@ public static class MasterDataExcelImportService
     private static double Number(string value, double defaultValue)
     {
         if (string.IsNullOrWhiteSpace(value)) return defaultValue;
-        return double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, DeCh, out var number) ||
-               double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out number)
+        return (double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, DeCh, out var number) ||
+               double.TryParse(value, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out number))
+               && double.IsFinite(number)
             ? number
             : throw new InvalidOperationException($"„{value}“ ist keine gültige Zahl.");
     }

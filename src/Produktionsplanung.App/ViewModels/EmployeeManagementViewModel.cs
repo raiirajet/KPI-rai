@@ -83,7 +83,12 @@ public partial class EmployeeManagementViewModel : ObservableObject
         FirstName = string.Empty;
         LastName = string.Empty;
         Role = string.Empty;
-        Department = "Produktion";
+        Department = IndustryProfiles.Current.Id switch
+        {
+            IndustryProfiles.HospitalId => "Pflege",
+            IndustryProfiles.OfficeId => "Büro",
+            _ => "Produktion"
+        };
         WorkloadPercent = 100;
         WeeklyTargetHours = 40;
         HourlyRate = 0;
@@ -175,7 +180,14 @@ public partial class EmployeeManagementViewModel : ObservableObject
         }
         else
         {
-            employee = db.Employees.First(x => x.Id == EditingId);
+            var existingEmployee = db.Employees.FirstOrDefault(x => x.Id == EditingId);
+            if (existingEmployee is null)
+            {
+                MessageBox.Show("Der Mitarbeitende wurde nicht mehr gefunden. Bitte Liste aktualisieren.", "Eingabe prüfen");
+                LoadEmployees();
+                return;
+            }
+            employee = existingEmployee;
         }
 
         employee.PersonnelNumber = PersonnelNumber;
@@ -185,7 +197,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
         employee.Department = Department;
         employee.WorkloadPercent = WorkloadPercent;
         employee.WeeklyTargetHours = WeeklyTargetHours;
-        employee.HourlyRate = Math.Clamp(HourlyRate, 0, 1000);
+        employee.HourlyRate = Math.Clamp(IndustryScope.FiniteOr(HourlyRate), 0, 1000);
         employee.IsActive = IsActive;
 
         db.SaveChanges();
@@ -246,7 +258,9 @@ public partial class EmployeeManagementViewModel : ObservableObject
             return;
 
         using var db = new AppDbContext();
-        db.Employees.First(x => x.Id == EditingId).IsActive = false;
+        var toDeactivate = db.Employees.FirstOrDefault(x => x.Id == EditingId);
+        if (toDeactivate is null) { StatusMessage = "Mitarbeitende nicht mehr gefunden. Bitte Liste aktualisieren."; LoadEmployees(); return; }
+        toDeactivate.IsActive = false;
         db.SaveChanges();
 
         StatusMessage = $"{FirstName} {LastName} deaktiviert.";
@@ -261,7 +275,9 @@ public partial class EmployeeManagementViewModel : ObservableObject
             return;
 
         using var db = new AppDbContext();
-        db.Employees.First(x => x.Id == EditingId).IsActive = true;
+        var toActivate = db.Employees.FirstOrDefault(x => x.Id == EditingId);
+        if (toActivate is null) { StatusMessage = "Mitarbeitende nicht mehr gefunden. Bitte Liste aktualisieren."; LoadEmployees(); return; }
+        toActivate.IsActive = true;
         db.SaveChanges();
 
         StatusMessage = $"{FirstName} {LastName} aktiviert.";
@@ -316,13 +332,13 @@ public partial class EmployeeManagementViewModel : ObservableObject
         }
 
         using var db = new AppDbContext();
-        if (db.Qualifications.Any(x => x.Name.ToLower() == name.ToLower()))
+        if (IndustryScope.Visible(db.Qualifications).Any(x => x.Name.ToLower() == name.ToLower()))
         {
             StatusMessage = "Diese Qualifikation existiert bereits.";
             return;
         }
 
-        db.Qualifications.Add(new Qualification { Name = name });
+        db.Qualifications.Add(new Qualification { Name = name, IndustryProfileId = IndustryScope.CurrentId });
         db.SaveChanges();
         NewQualificationName = string.Empty;
         LoadQualifications();
@@ -349,7 +365,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
             return;
 
         using var db = new AppDbContext();
-        foreach (var workstation in db.Workstations.Where(x => x.RequiredQualificationId == qualificationId))
+        foreach (var workstation in IndustryScope.Visible(db.Workstations).Where(x => x.RequiredQualificationId == qualificationId))
         {
             workstation.RequiredQualificationId = null;
             workstation.RequiredQualificationLevel = 0;
@@ -362,7 +378,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
 
         db.EmployeeQualifications.RemoveRange(
             db.EmployeeQualifications.Where(x => x.QualificationId == qualificationId));
-        var qualification = db.Qualifications.FirstOrDefault(x => x.Id == qualificationId);
+        var qualification = IndustryScope.Visible(db.Qualifications).FirstOrDefault(x => x.Id == qualificationId);
         if (qualification is not null)
         {
             RecycleBinService.ArchiveDeletion(db, qualification, qualification.Id.ToString(), $"Qualifikation {qualification.Name}");
@@ -389,6 +405,11 @@ public partial class EmployeeManagementViewModel : ObservableObject
             .OrderBy(x => x.LastName)
             .ThenBy(x => x.FirstName)
             .ToList();
+        // Skills anderer Branchen ausblenden (Daten bleiben erhalten).
+        foreach (var employee in _allEmployees)
+            employee.Qualifications = employee.Qualifications
+                .Where(q => IndustryScope.IsVisible(q.Qualification.IndustryProfileId))
+                .ToList();
 
         ApplyFilter();
     }
@@ -456,7 +477,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
         using var db = new AppDbContext();
         var selectedId = SelectedQualification?.Id;
         Qualifications.Clear();
-        foreach (var qualification in db.Qualifications.AsNoTracking().OrderBy(x => x.Name))
+        foreach (var qualification in IndustryScope.Visible(db.Qualifications).AsNoTracking().OrderBy(x => x.Name))
             Qualifications.Add(qualification);
         SelectedQualification = selectedId.HasValue
             ? Qualifications.FirstOrDefault(x => x.Id == selectedId.Value)
@@ -466,7 +487,7 @@ public partial class EmployeeManagementViewModel : ObservableObject
     private void LoadSkillEditor(int? employeeId)
     {
         using var db = new AppDbContext();
-        var qualifications = db.Qualifications.AsNoTracking()
+        var qualifications = IndustryScope.Visible(db.Qualifications).AsNoTracking()
             .OrderBy(x => x.Name)
             .ToList();
         var levels = employeeId.HasValue

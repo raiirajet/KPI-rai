@@ -34,6 +34,14 @@ Die Versionsprüfung schützt vor stiller Überschreibung. Eingaben werden bei e
 
 Ein lokales `.kpibackup` darf die Firmencloud nicht zurücksetzen. Wiederherstellung des zentralen Cloud-Bestands benötigt einen kontrollierten Administratorablauf. Vor Produktivbetrieb sind Firestore-Backups und die Wiederherstellung zu prüfen; eine lokale Arbeitskopie ersetzt kein Cloud-Backup.
 
+## V16: Branchenfeld – Deploy-Reihenfolge
+
+Qualifikationen, Schichten und Arbeitsplätze synchronisieren ab V16 das
+optionale Feld `IndustryProfileId` (`produktion`/`spital`/`buero`/`alle`).
+Die Functions (Schema + Validierung) müssen **vor** dem Ausrollen von
+V16-Clients deployt werden, sonst lehnt der alte Server das unbekannte
+Feld ab. Details: [`docs/V16-BRANCHEN.md`](V16-BRANCHEN.md).
+
 ## Bereitstellung und Abnahme
 
 Die bestehende Firebase-Pipeline veröffentlicht die zusätzlichen HTTPS-Funktionen, Regeln und Indizes im Projekt `solution-compact`. Kundendaten werden dadurch nicht automatisch hochgeladen; die erstmalige Datenübernahme wird in der App vom Firmenadministrator gestartet.

@@ -78,9 +78,9 @@ public static class ShiftHandoverService
     private static string NormalizePriority(string value) => value?.Trim() switch { "Kritisch" => "Kritisch", "Hoch" => "Hoch", "Niedrig" => "Niedrig", _ => "Normal" };
     private static void ValidateReferences(AppDbContext db,int? from,int? to,int? workstation,int? order)
     {
-        if(from.HasValue&&!db.Shifts.Any(x=>x.Id==from)) throw new ArgumentException("Abgebende Schicht existiert nicht.");
-        if(to.HasValue&&!db.Shifts.Any(x=>x.Id==to)) throw new ArgumentException("Übernehmende Schicht existiert nicht.");
-        if(workstation.HasValue&&!db.Workstations.Any(x=>x.Id==workstation)) throw new ArgumentException("Arbeitsplatz existiert nicht.");
-        if(order.HasValue&&!db.ProductionOrders.Any(x=>x.Id==order)) throw new ArgumentException("Produktionsauftrag existiert nicht.");
+        if(from.HasValue&&!IndustryScope.Visible(db.Shifts).Any(x=>x.Id==from)) throw new ArgumentException("Abgebende Schicht existiert nicht.");
+        if(to.HasValue&&!IndustryScope.Visible(db.Shifts).Any(x=>x.Id==to)) throw new ArgumentException("Übernehmende Schicht existiert nicht.");
+        if(workstation.HasValue&&!IndustryScope.Visible(db.Workstations).Any(x=>x.Id==workstation)) throw new ArgumentException("Arbeitsplatz existiert nicht.");
+        if(order.HasValue&&(IndustryProfiles.Current.Id!=IndustryProfiles.ProductionId||!db.ProductionOrders.Any(x=>x.Id==order))) throw new ArgumentException("Produktionsauftrag existiert nicht oder gehört nicht zu dieser Branche.");
     }
 }

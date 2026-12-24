@@ -38,7 +38,8 @@ public static class NavigationStructure
         new NavigationGroup(PlanningId, "PLANUNG",
             new[]
             {
-                "PlanningCalendarButton", "OnCallCalendarButton", "ShiftHandoverButton",
+                "PlanningCalendarButton", "DayPlanningButton", "WeekPlanningButton",
+                "OnCallCalendarButton", "ShiftHandoverButton",
                 "WhatIfPlanningButton", "WorkTimeCalendarButton"
             }),
         new NavigationGroup(PeopleId, "PERSONAL",
@@ -78,16 +79,35 @@ public static class NavigationStructure
             .ToList();
     }
 
+    /// <summary>Begriff Tagesplanung je Branche (V16).</summary>
+    public static string DayPlanningLabel(string profileId) =>
+        IndustryProfiles.Resolve(profileId).Id switch
+        {
+            IndustryProfiles.HospitalId => "Dienstplan Tag",
+            IndustryProfiles.OfficeId => "Arbeitsplan Tag",
+            _ => "Tagesplanung"
+        };
+
+    /// <summary>Begriff Wochenplanung je Branche (V16).</summary>
+    public static string WeekPlanningLabel(string profileId) =>
+        IndustryProfiles.Resolve(profileId).Id switch
+        {
+            IndustryProfiles.HospitalId => "Dienstplan Woche",
+            IndustryProfiles.OfficeId => "Arbeitsplan Woche",
+            _ => "Wochenplanung"
+        };
+
     /// <summary>
     /// Ist ein Navigationseintrag im Profil sichtbar? Pikett-Kalender nur im
-    /// Spital-Profil oder für Admins zum Testen (V9), Produktionsmodule nur
-    /// im Produktionsprofil.
+    /// Spital-Profil (V16, auch für Admins – Testen via Profilwechsel),
+    /// Produktionsmodule nur im Produktionsprofil.
     /// </summary>
     public static bool IsButtonVisible(string buttonName, IndustryProfile profile, bool isAdministrator)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        _ = isAdministrator;
         if (buttonName == "OnCallCalendarButton")
-            return profile.Id == IndustryProfiles.HospitalId || isAdministrator;
+            return profile.Id == IndustryProfiles.HospitalId;
         var group = Groups.FirstOrDefault(x => x.ButtonNames.Contains(buttonName));
         return group is null || !group.ProductionOnly || profile.ShowProductionModules;
     }
@@ -151,7 +171,7 @@ public static class FirstSteps
         var items = new[]
         {
             new FirstStepItem("station", $"{rootLabel} erstellen",
-                "Eigene Stationen, Linien oder Teams mit Ihren Vorgaben anlegen.",
+                "Eigene Einheiten mit Ihren Vorgaben anlegen.",
                 hasStations, $"{rootLabel} erstellen", "Workstations"),
             new FirstStepItem("employees", "Mitarbeitende erfassen",
                 "Personen anlegen oder per Excel importieren.",
@@ -186,9 +206,9 @@ public static class SetupWizardSteps
         new SetupWizardStep("qualifikationen", "Qualifikationen",
             "Vorschläge übernehmen, anpassen oder eigene hinzufügen."),
         new SetupWizardStep("stationen", "Stationen",
-            "Stationen, Linien oder Teams selbst erstellen – mit Zimmern/Betten bzw. Untereinheiten und Besetzungs-Vorgaben."),
+            "Stationen, Linien oder Teams selbst erstellen – mit Untereinheiten und Besetzungs-Vorgaben."),
         new SetupWizardStep("regeln", "Regeln",
-            "Pikett, Ruhezeit und Warnungen als Standard für neue Stationen voreinstellen."),
+            "Ruhezeit und Warnungen als Standard für neue Stationen voreinstellen (Pikett nur im Spital)."),
         new SetupWizardStep("mitarbeitende", "Mitarbeitende",
             "Optional: Namen schnell erfassen – oder überspringen und später importieren."),
         new SetupWizardStep("zusammenfassung", "Zusammenfassung",

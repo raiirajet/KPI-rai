@@ -122,12 +122,12 @@ public static class BatchService
         if (db.ProductionOrders.Any(x => x.OrderNumber == number)) throw new InvalidOperationException("Diese Auftragsnummer existiert bereits.");
         if (db.ProductionOrders.Any(x => (x.ArticleMasterId == article.Id || x.ArticleNumber == article.ArticleNumber) && x.BatchNumber == batch))
             throw new InvalidOperationException("Diese Chargennummer existiert für den Artikel bereits.");
-        if (!db.Workstations.Any(x => x.Id == request.WorkstationId && x.IsActive))
+        if (!IndustryScope.Visible(db.Workstations, IndustryProfiles.ProductionId).Any(x => x.Id == request.WorkstationId && x.IsActive))
             throw new InvalidOperationException("Bitte einen aktiven Arbeitsplatz auswählen.");
         var routingId = request.RoutingId ?? article.DefaultRoutingId;
         if (routingId.HasValue && !db.ManufacturingRoutings.Any(x => x.Id == routingId && x.IsActive))
             throw new InvalidOperationException("Der zugeordnete Arbeitsplan ist nicht aktiv.");
-        var shift = db.Shifts.SingleOrDefault(x => x.Id == request.ShiftId) ?? throw new InvalidOperationException("Bitte Startschicht auswählen.");
+        var shift = IndustryScope.Visible(db.Shifts, IndustryProfiles.ProductionId).SingleOrDefault(x => x.Id == request.ShiftId) ?? throw new InvalidOperationException("Bitte Startschicht auswählen.");
         var order = new ProductionOrder
         {
             ArticleMasterId = article.Id, ArticleNumber = article.ArticleNumber, Product = article.Name, Unit = article.Unit,

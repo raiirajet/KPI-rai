@@ -30,7 +30,63 @@ public partial class WorkstationManagementViewModel : ObservableObject
 
     /// <summary>Oberste Ebene je Profil: Station / Linie / Team (V10).</summary>
     public string RootLabel => StationSetup.RootLabel(Profile.Id);
+
+    /// <summary>Pikett-Felder gibt es nur im Spital-Profil (V16).</summary>
+    public bool ShowOnCallFields => Profile.Id == IndustryProfiles.HospitalId;
+
+    /// <summary>Struktur-Hinweis ohne fremde Branchenbegriffe.</summary>
+    public string StructureHint => Profile.Id switch
+    {
+        IndustryProfiles.HospitalId => "optional Zimmer/Betten generieren",
+        IndustryProfiles.OfficeId => "optional Arbeitsplätze generieren",
+        _ => "optional Maschinen/Untereinheiten generieren"
+    };
     public string CreateStationLabel => $"{RootLabel} erstellen";
+    public string EditorSubtitle => Profile.Id switch
+    {
+        IndustryProfiles.HospitalId => "Stationen selbst erstellen: Struktur (Zimmer/Betten), Besetzung pro Schicht, Qualifikationen, Pikett, Ruhezeit, Verantwortliche. Keine festen Beispiel-Vorlagen.",
+        IndustryProfiles.OfficeId => "Teams selbst erstellen: Struktur (Arbeitsplätze), Besetzung pro Schicht, Qualifikationen, Ruhezeit, Verantwortliche. Keine festen Beispiel-Vorlagen.",
+        _ => "Linien selbst erstellen: Struktur (Maschinen/Untereinheiten), Besetzung pro Schicht, Qualifikationen, Ruhezeit, Verantwortliche. Keine festen Beispiel-Vorlagen."
+    };
+    public string HierarchyHint => Profile.Id switch
+    {
+        IndustryProfiles.HospitalId => "Hierarchie z. B. Station → Zimmer → Bett. Sich selbst und eigene untergeordnete Arbeitsplätze stehen nicht zur Auswahl.",
+        IndustryProfiles.OfficeId => "Hierarchie z. B. Team → Arbeitsplatz. Sich selbst und eigene untergeordnete Arbeitsplätze stehen nicht zur Auswahl.",
+        _ => "Hierarchie z. B. Linie → Maschine → Arbeitsplatz. Sich selbst und eigene untergeordnete Arbeitsplätze stehen nicht zur Auswahl."
+    };
+    public string StructureTitle => Profile.Id switch
+    {
+        IndustryProfiles.HospitalId => "Struktur selbst definieren (Zimmer/Betten)",
+        IndustryProfiles.OfficeId => "Struktur selbst definieren (Arbeitsplätze)",
+        _ => "Struktur selbst definieren (Maschinen/Untereinheiten)"
+    };
+    public string StructurePatternHint => Profile.Id switch
+    {
+        IndustryProfiles.HospitalId => "Anzahl und Namensmuster eingeben – {n} = laufende Nummer, {zimmer} = Zimmernummer, {station} = Stationsname. Vorschau prüfen, beim Speichern werden die Untereinheiten angelegt. Vorhandene Namen werden übersprungen.",
+        IndustryProfiles.OfficeId => "Anzahl und Namensmuster eingeben – {n} = laufende Nummer, {station} = Teamname. Vorschau prüfen, beim Speichern werden die Untereinheiten angelegt. Vorhandene Namen werden übersprungen.",
+        _ => "Anzahl und Namensmuster eingeben – {n} = laufende Nummer, {station} = Linienname. Vorschau prüfen, beim Speichern werden die Untereinheiten angelegt. Vorhandene Namen werden übersprungen."
+    };
+    public string SubUnitPatternLabel => Profile.Id == IndustryProfiles.HospitalId
+        ? "Muster Unter-Einheit (z. B. Bett {zimmer}.{n})"
+        : "Muster Unter-Einheit (z. B. Untereinheit {n})";
+    public string ShiftReleaseHint => Profile.Id == IndustryProfiles.ProductionId
+        ? "Nur freigegebene Schichten werden bei neuen Produktionsläufen verwendet. Wochentage können je Schicht unterschiedlich sein."
+        : "Nur freigegebene Schichten werden in der Dienstplanung verwendet. Wochentage können je Schicht unterschiedlich sein.";
+    public string ShiftModelWarning => Profile.Id == IndustryProfiles.ProductionId
+        ? "Bestehende Produktionsschichten werden beim Ändern dieses Modells nicht automatisch verschoben. SolutionCompakt warnt stattdessen beim Speichern."
+        : "Bestehende Einsätze werden beim Ändern dieses Modells nicht automatisch verschoben. SolutionCompakt warnt stattdessen beim Speichern.";
+    public string QualificationRequirementHint =>
+        $"Welche Qualifikationen auf dieser {RootLabel} mindestens vertreten sein müssen. Auswertung in Dashboard/Konflikten.";
+    public string StationRulesTitle => $"Regeln dieser {RootLabel}";
+    public string StationRulesHint => Profile.Id == IndustryProfiles.HospitalId
+        ? "Diese Vorgaben steuern die Warnungen in Dashboard/Konfliktzentrale und im Pikett-Kalender."
+        : "Diese Vorgaben steuern die Warnungen in Dashboard/Konfliktzentrale.";
+    public string ResponsibleLabel => Profile.Id switch
+    {
+        IndustryProfiles.HospitalId => "Stationsleitung / Ansprechperson",
+        IndustryProfiles.OfficeId => "Teamleitung / Ansprechperson",
+        _ => "Linienleitung / Ansprechperson"
+    };
     public string EditorTitle => SelectedWorkstation is null
         ? $"{RootLabel} erstellen – eigene Vorgaben definieren"
         : $"{RootLabel} / Arbeitsplatz bearbeiten";
@@ -71,6 +127,8 @@ public partial class WorkstationManagementViewModel : ObservableObject
     [ObservableProperty] private bool operatingSaturday = true;
     [ObservableProperty] private bool operatingSunday = true;
     [ObservableProperty] private string newQualificationName = string.Empty;
+    /// <summary>Neue Qualifikation für alle Branchen freigeben (V16).</summary>
+    [ObservableProperty] private bool newQualificationForAllBranches;
     [ObservableProperty] private WorkstationParentOption? selectedCopySource;
 
     // Struktur-Generierung (Zimmer/Betten bzw. Untereinheiten).
@@ -163,10 +221,14 @@ public partial class WorkstationManagementViewModel : ObservableObject
         SetOperatingDays(Profile.Id == IndustryProfiles.HospitalId
             ? StationSetup.AllDaysMask
             : StationSetup.WeekdaysMask);
-        // Alle Schichten der Branche freigeben, Tage = Betriebstage.
+        // Nur Schichten der eigenen Branche freigeben (V16); Pikett ist
+        // keine normale Besetzung und bleibt deaktiviert.
+        var defaultShifts = StationSetup.DefaultStationShiftNames(
+            Profile.Id, ShiftRules.Select(x => x.ShiftName))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var row in ShiftRules)
         {
-            row.IsEnabled = true;
+            row.IsEnabled = defaultShifts.Contains(row.ShiftName);
             row.Monday = OperatingMonday;
             row.Tuesday = OperatingTuesday;
             row.Wednesday = OperatingWednesday;
@@ -176,8 +238,8 @@ public partial class WorkstationManagementViewModel : ObservableObject
             row.Sunday = OperatingSunday;
         }
         RefreshShiftModelText();
-        StatusMessage = $"Neue {RootLabel}: Name und Vorgaben definieren, optional Zimmer/Betten " +
-                        "bzw. Untereinheiten generieren, dann speichern.";
+        StatusMessage = $"Neue {RootLabel}: Name und Vorgaben definieren, {StructureHint}, " +
+                        "dann speichern.";
     }
 
     private void ResetStationSettings()
@@ -265,14 +327,21 @@ public partial class WorkstationManagementViewModel : ObservableObject
         }
         using var db = new AppDbContext();
         var name = NewQualificationName.Trim();
-        if (db.Qualifications.Any(x => x.Name.ToLower() == name.ToLower()))
+        if (IndustryScope.Visible(db.Qualifications).Any(x => x.Name.ToLower() == name.ToLower()))
         {
             StatusMessage = $"Qualifikation „{name}“ existiert bereits.";
             return;
         }
-        db.Qualifications.Add(new Qualification { Name = name });
+        db.Qualifications.Add(new Qualification
+        {
+            Name = name,
+            IndustryProfileId = NewQualificationForAllBranches
+                ? IndustryScope.AllId
+                : Profile.Id
+        });
         db.SaveChanges();
         NewQualificationName = string.Empty;
+        NewQualificationForAllBranches = false;
         Load(SelectedWorkstation?.Id);
         StatusMessage = $"Qualifikation „{name}“ angelegt und steht jetzt zur Auswahl.";
     }
@@ -287,7 +356,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
             return;
         }
         using var db = new AppDbContext();
-        var source = db.Workstations.AsNoTracking().FirstOrDefault(x => x.Id == sourceId);
+        var source = IndustryScope.Visible(db.Workstations).AsNoTracking().FirstOrDefault(x => x.Id == sourceId);
         if (source is null)
         {
             StatusMessage = "Die ausgewählte Station wurde nicht gefunden.";
@@ -351,7 +420,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
         }
         var answer = MessageBox.Show(
             $"„{SelectedWorkstation.Name}“ duplizieren?\n\n" +
-            "Ja = mit Untereinheiten (Zimmer/Betten), Nein = nur die Station mit ihren Vorgaben, " +
+            $"Ja = mit Untereinheiten, Nein = nur die {RootLabel} mit ihren Vorgaben, " +
             "Abbrechen = nichts tun. Planungen werden nicht kopiert.",
             $"{RootLabel} duplizieren",
             MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
@@ -360,8 +429,14 @@ public partial class WorkstationManagementViewModel : ObservableObject
         var withChildren = answer == MessageBoxResult.Yes;
 
         using var db = new AppDbContext();
-        var all = db.Workstations.ToList();
-        var source = all.First(x => x.Id == SelectedWorkstation.Id);
+        var all = IndustryScope.Visible(db.Workstations).ToList();
+        var source = all.FirstOrDefault(x => x.Id == SelectedWorkstation.Id);
+        if (source is null)
+        {
+            StatusMessage = "Die ausgewählte Station wurde nicht mehr gefunden. Bitte Liste aktualisieren.";
+            Load();
+            return;
+        }
         var copy = new Workstation
         {
             Name = StationSetup.UniqueCopyName(source.Name, all.Select(x => x.Name)),
@@ -451,10 +526,16 @@ public partial class WorkstationManagementViewModel : ObservableObject
             return;
         }
         using var db = new AppDbContext();
-        var station = db.Workstations.First(x => x.Id == SelectedWorkstation.Id);
+        var station = IndustryScope.Visible(db.Workstations).FirstOrDefault(x => x.Id == SelectedWorkstation.Id);
+        if (station is null)
+        {
+            StatusMessage = "Die ausgewählte Station wurde nicht mehr gefunden. Bitte Liste aktualisieren.";
+            Load();
+            return;
+        }
         var preview = StationSetup.BuildStructure(
             station.Name, CurrentStructureOptions(),
-            db.Workstations.AsNoTracking().Select(x => x.Name).ToList());
+            IndustryScope.Visible(db.Workstations).AsNoTracking().Select(x => x.Name).ToList());
         var created = CreateChildren(db, station, preview.Units);
         db.SaveChanges();
         Load(station.Id);
@@ -472,6 +553,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
         {
             var child = new Workstation
             {
+                IndustryProfileId = parent.IndustryProfileId ?? Profile.Id,
                 Name = spec.Name,
                 Type = spec.Type,
                 Area = parent.Area,
@@ -499,7 +581,13 @@ public partial class WorkstationManagementViewModel : ObservableObject
     {
         if (SelectedWorkstation is null) return;
         using var db = new AppDbContext();
-        var station = db.Workstations.First(x => x.Id == SelectedWorkstation.Id);
+        var station = IndustryScope.Visible(db.Workstations).FirstOrDefault(x => x.Id == SelectedWorkstation.Id);
+        if (station is null)
+        {
+            StatusMessage = "Die ausgewählte Station wurde nicht mehr gefunden. Bitte Liste aktualisieren.";
+            Load();
+            return;
+        }
         station.IsActive = !station.IsActive;
         db.SaveChanges();
         Load(station.Id);
@@ -514,7 +602,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
         if (SelectedWorkstation is null) return;
         var delta = direction == "up" ? -1 : 1;
         using var db = new AppDbContext();
-        var siblings = db.Workstations
+        var siblings = IndustryScope.Visible(db.Workstations)
             .Where(x => x.ParentWorkstationId == SelectedWorkstation.ParentWorkstationId)
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Name)
             .ToList();
@@ -535,8 +623,13 @@ public partial class WorkstationManagementViewModel : ObservableObject
         StatusMessage = "Reihenfolge angepasst.";
     }
 
+    // Vorgaben für Schichten/Qualifikationen ausserhalb der sichtbaren
+    // Branche bleiben beim Speichern erhalten (V16, kein Datenverlust).
+    private StationRequirements preservedRequirements = StationRequirements.Empty;
+
     private void ApplyRequirementsToRows(StationRequirements requirements)
     {
+        preservedRequirements = requirements;
         foreach (var row in QualificationRequirements)
         {
             var requirement = requirements.Qualifications
@@ -546,20 +639,30 @@ public partial class WorkstationManagementViewModel : ObservableObject
         }
     }
 
-    private StationRequirements CollectRequirements() => new(
-        ShiftRules
+    private StationRequirements CollectRequirements()
+    {
+        var shiftRequirements = ShiftRules
             .Where(x => x.RequirementMinimum > 0 || x.RequirementOptimal > 0 || x.RequirementMaximum > 0)
             .Select(x => new StationShiftRequirement(
                 x.ShiftId, x.ShiftName,
                 x.RequirementMinimum,
                 Math.Max(x.RequirementOptimal, x.RequirementMinimum),
                 Math.Max(x.RequirementMaximum, Math.Max(x.RequirementOptimal, x.RequirementMinimum))))
-            .ToList(),
-        QualificationRequirements
+            .ToList();
+        var visibleShiftIds = ShiftRules.Select(x => x.ShiftId).ToHashSet();
+        shiftRequirements.AddRange(preservedRequirements.Shifts
+            .Where(x => !visibleShiftIds.Contains(x.ShiftId)));
+        var qualificationRequirements = QualificationRequirements
             .Where(x => x.IsRequired && x.MinimumCount > 0)
             .Select(x => new StationQualificationRequirement(
                 x.QualificationId, x.QualificationName, x.MinimumCount))
-            .ToList());
+            .ToList();
+        var visibleQualificationIds =
+            QualificationRequirements.Select(x => x.QualificationId).ToHashSet();
+        qualificationRequirements.AddRange(preservedRequirements.Qualifications
+            .Where(x => !visibleQualificationIds.Contains(x.QualificationId)));
+        return new StationRequirements(shiftRequirements, qualificationRequirements);
+    }
 
     [RelayCommand]
     private void ApplyShiftPreset(string? preset)
@@ -571,17 +674,13 @@ public partial class WorkstationManagementViewModel : ObservableObject
         {
             shiftCount = Math.Clamp(shiftCount, 1, ShiftRules.Count);
 
-            // Eine zusätzliche Tagschicht (z. B. 07:00–16:00) darf bei 2-/3-Schicht-
-            // Schnellwahlen nicht zwischen Früh-/Spät-/Nachtschicht geraten. Solange genügend
-            // andere Schichten vorhanden sind, werden explizite Tagschichten daher ausgelassen.
-            var nonDayShiftRows = ShiftRules
-                .Where(x => !x.ShiftName.Contains("tag", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            var candidates = nonDayShiftRows.Count >= shiftCount
-                ? nonDayShiftRows
-                : ShiftRules.ToList();
-            var enabledShiftIds = candidates
-                .Take(shiftCount)
+            // V16: Schnellwahl folgt den Branchen-Vorlagen (Früh/Spät/Nacht
+            // bzw. Früh-/Spätdienst), nicht der Startzeit; Pikett nie.
+            var enabledNames = StationSetup.SelectPresetShiftNames(
+                    Profile.Id, shiftCount, ShiftRules.Select(x => x.ShiftName))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var enabledShiftIds = ShiftRules
+                .Where(x => enabledNames.Contains(x.ShiftName))
                 .Select(x => x.ShiftId)
                 .ToHashSet();
 
@@ -641,21 +740,21 @@ public partial class WorkstationManagementViewModel : ObservableObject
 
         var identityError = StationSetup.ValidateIdentity(
             Name, Code,
-            db.Workstations.AsNoTracking().ToList(),
+            IndustryScope.Visible(db.Workstations).AsNoTracking().ToList(),
             SelectedWorkstation?.Id);
         if (identityError is not null)
         {
             StatusMessage = identityError;
             return;
         }
-        if (RestHours < 0 || RestHours > 24)
+        if (!double.IsFinite(RestHours) || RestHours < 0 || RestHours > 24)
         {
             StatusMessage = "Ruhezeit muss zwischen 0 und 24 Stunden liegen.";
             return;
         }
 
         var parentWorkstationId = SelectedParentWorkstation?.Id;
-        var allWorkstations = db.Workstations.AsNoTracking()
+        var allWorkstations = IndustryScope.Visible(db.Workstations).AsNoTracking()
             .Select(x => new { x.Id, x.Name, x.ParentWorkstationId })
             .ToList()
             .Select(x => new Workstation
@@ -710,8 +809,12 @@ public partial class WorkstationManagementViewModel : ObservableObject
             }
             else
             {
-                entity = db.Workstations.First(x => x.Id == SelectedWorkstation.Id);
+                entity = IndustryScope.Visible(db.Workstations)
+                    .FirstOrDefault(x => x.Id == SelectedWorkstation.Id)
+                    ?? throw new InvalidOperationException(
+                        "Die ausgewählte Station wurde nicht mehr gefunden. Bitte Liste aktualisieren.");
             }
+            entity.IndustryProfileId ??= Profile.Id;
 
             entity.Name = Name.Trim();
             entity.Area = Area.Trim();
@@ -746,8 +849,12 @@ public partial class WorkstationManagementViewModel : ObservableObject
             // Bei Neuanlagen wird die Id für die nachfolgenden Schichtregeln benötigt.
             db.SaveChanges();
 
+            // Nur Regeln sichtbarer Schichten ersetzen; Regeln anderer
+            // Branchen bleiben erhalten (V16).
+            var visibleShiftIds = ShiftRules.Select(x => x.ShiftId).ToList();
             var oldRules = db.WorkstationShiftRules
-                .Where(x => x.WorkstationId == entity.Id)
+                .Where(x => x.WorkstationId == entity.Id &&
+                            visibleShiftIds.Contains(x.ShiftId))
                 .ToList();
             if (oldRules.Count > 0)
                 db.WorkstationShiftRules.RemoveRange(oldRules);
@@ -776,7 +883,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
             {
                 var preview = StationSetup.BuildStructure(
                     entity.Name, CurrentStructureOptions(),
-                    db.Workstations.AsNoTracking().Select(x => x.Name).ToList());
+                    IndustryScope.Visible(db.Workstations).AsNoTracking().Select(x => x.Name).ToList());
                 createdChildren = CreateChildren(db, entity, preview.Units);
                 skippedChildren = preview.SkippedDuplicates;
             }
@@ -810,7 +917,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
         if (SelectedWorkstation is null) return;
         using var db = new AppDbContext();
         var id = SelectedWorkstation.Id;
-        var childCount = db.Workstations.Count(x => x.ParentWorkstationId == id);
+        var childCount = IndustryScope.Visible(db.Workstations).Count(x => x.ParentWorkstationId == id);
         if (childCount > 0)
         {
             StatusMessage = $"Arbeitsplatz kann nicht entfernt werden, da ihm {childCount} untergeordnete Arbeitsplätze zugeordnet sind. " +
@@ -829,7 +936,13 @@ public partial class WorkstationManagementViewModel : ObservableObject
                 "Arbeitsplatz entfernen", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
 
-        var entity = db.Workstations.First(x => x.Id == id);
+        var entity = IndustryScope.Visible(db.Workstations).FirstOrDefault(x => x.Id == id);
+        if (entity is null)
+        {
+            StatusMessage = "Der ausgewählte Arbeitsplatz wurde nicht mehr gefunden. Bitte Liste aktualisieren.";
+            Load();
+            return;
+        }
         RecycleBinService.ArchiveDeletion(db, entity, id.ToString(), $"Arbeitsplatz {entity.Name} · {entity.Area}");
         db.Workstations.Remove(entity);
         db.SaveChanges();
@@ -863,14 +976,14 @@ public partial class WorkstationManagementViewModel : ObservableObject
 
         ShiftOptions.Clear();
         ShiftOptions.Add(new WorkstationShiftOption(null, "— keine (Pikett/Bereitschaft erkennen) —"));
-        foreach (var shift in db.Shifts.AsNoTracking().AsEnumerable()
+        foreach (var shift in IndustryScope.Visible(db.Shifts).AsNoTracking().AsEnumerable()
                      .OrderBy(x => x.StartTime).ThenBy(x => x.Name))
             ShiftOptions.Add(new WorkstationShiftOption(shift.Id, shift.Name));
         SelectedOnCallShift = ShiftOptions.FirstOrDefault(x => x.Id == onCallShiftId)
                               ?? ShiftOptions.FirstOrDefault(x => x.Id is null);
 
         QualificationRequirements.Clear();
-        foreach (var qualification in db.Qualifications.AsNoTracking().OrderBy(x => x.Name))
+        foreach (var qualification in IndustryScope.Visible(db.Qualifications).AsNoTracking().OrderBy(x => x.Name))
         {
             requirementState.TryGetValue(qualification.Id, out var state);
             QualificationRequirements.Add(new StationQualificationRequirementRow
@@ -884,10 +997,10 @@ public partial class WorkstationManagementViewModel : ObservableObject
 
         Qualifications.Clear();
         Qualifications.Add(new WorkstationQualificationOption(null, "Keine Pflichtqualifikation"));
-        foreach (var q in db.Qualifications.AsNoTracking().OrderBy(x => x.Name))
+        foreach (var q in IndustryScope.Visible(db.Qualifications).AsNoTracking().OrderBy(x => x.Name))
             Qualifications.Add(new WorkstationQualificationOption(q.Id, q.Name));
 
-        var items = db.Workstations.AsNoTracking()
+        var items = IndustryScope.Visible(db.Workstations).AsNoTracking()
             .Include(x => x.RequiredQualification)
             .Include(x => x.ShiftRules)
                 .ThenInclude(x => x.Shift)
@@ -946,7 +1059,7 @@ public partial class WorkstationManagementViewModel : ObservableObject
     private void LoadShiftRules(int? workstationId, StationRequirements? requirements = null)
     {
         using var db = new AppDbContext();
-        var shifts = db.Shifts.AsNoTracking()
+        var shifts = IndustryScope.Visible(db.Shifts).AsNoTracking()
             .AsEnumerable()
             .OrderBy(x => x.StartTime)
             .ThenBy(x => x.Name)
@@ -959,6 +1072,9 @@ public partial class WorkstationManagementViewModel : ObservableObject
         foreach (var shift in shifts)
         {
             var rule = saved.FirstOrDefault(x => x.ShiftId == shift.Id);
+            // V16: Pro-Schicht-Vorgaben laden statt sie zu verlieren.
+            var requirement = requirements?.Shifts
+                .FirstOrDefault(x => x.ShiftId == shift.Id);
             ShiftRules.Add(new WorkstationShiftRuleRow
             {
                 ShiftId = shift.Id,
@@ -971,7 +1087,10 @@ public partial class WorkstationManagementViewModel : ObservableObject
                 Thursday = rule?.Thursday ?? false,
                 Friday = rule?.Friday ?? false,
                 Saturday = rule?.Saturday ?? false,
-                Sunday = rule?.Sunday ?? false
+                Sunday = rule?.Sunday ?? false,
+                RequirementMinimum = requirement?.MinimumStaff ?? 0,
+                RequirementOptimal = requirement?.OptimalStaff ?? 0,
+                RequirementMaximum = requirement?.MaximumStaff ?? 0
             });
         }
         RefreshShiftModelText();
@@ -982,8 +1101,12 @@ public partial class WorkstationManagementViewModel : ObservableObject
         int workstationId,
         IReadOnlyCollection<WorkstationShiftRuleRow> configuredRules)
     {
+        var configuredIds = configuredRules.Select(x => x.ShiftId).ToHashSet();
+        var visibleIds = IndustryScope.Visible(db.Shifts).Select(s => s.Id).ToHashSet();
         var saved = db.WorkstationShiftRules.AsNoTracking()
             .Where(x => x.WorkstationId == workstationId)
+            .ToList()
+            .Where(x => configuredIds.Contains(x.ShiftId) || visibleIds.Contains(x.ShiftId))
             .ToList();
         if (saved.Count != configuredRules.Count)
             return true;

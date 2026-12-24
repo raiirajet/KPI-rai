@@ -13,7 +13,12 @@ namespace Produktionsplanung.App;
 
 public partial class MainWindow : Window
 {
-    private const string BaseWindowTitle = "SolutionCompakt – Produktions- & Personalplanung";
+    private static string BaseWindowTitle => IndustryProfiles.Current.Id switch
+    {
+        IndustryProfiles.HospitalId => "SolutionCompakt – Spital- & Dienstplanung",
+        IndustryProfiles.OfficeId => "SolutionCompakt – Büro- & Personalplanung",
+        _ => "SolutionCompakt – Produktions- & Personalplanung"
+    };
     private readonly Stack<NavigationEntry> navigationHistory = new();
     private NavigationEntry? currentNavigation;
     private EmployeeQuickCardWindow? employeeQuickCardWindow;
@@ -99,7 +104,7 @@ public partial class MainWindow : Window
         TopbarInitialsBlock.Text = GetInitials(user?.DisplayName);
         VersionBlock.Text = $"Version {Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0"}";
         var canOperate = SessionService.IsPlannerOrAdmin;
-        PlanningCalendarButton.IsEnabled = canOperate; OnCallCalendarButton.IsEnabled = canOperate; WhatIfPlanningButton.IsEnabled = canOperate;
+        PlanningCalendarButton.IsEnabled = canOperate; DayPlanningButton.IsEnabled = canOperate; WeekPlanningButton.IsEnabled = canOperate; OnCallCalendarButton.IsEnabled = canOperate; WhatIfPlanningButton.IsEnabled = canOperate;
         WorkTimeCalendarButton.IsEnabled = canOperate; ProductionOrdersButton.IsEnabled = canOperate; ManufacturingControlButton.IsEnabled = canOperate; ProductionActualButton.IsEnabled = canOperate;
         ShiftHandoverButton.IsEnabled = canOperate;
         EmployeesButton.IsEnabled = canOperate; WorkstationsButton.IsEnabled = canOperate;
@@ -286,6 +291,15 @@ public partial class MainWindow : Window
             case "planning":
                 if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.PlanningCalendar));
                 break;
+            case "dayplanning":
+                OpenDayPlanning(DateTime.Today);
+                break;
+            case "weekplanning":
+                OpenWeekPlanning();
+                break;
+            case "oncall":
+                if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.OnCallCalendar));
+                break;
             case "worktime":
                 OpenWorkTimeCalendar();
                 break;
@@ -339,6 +353,8 @@ public partial class MainWindow : Window
 
     private void ShowDashboard_Click(object sender, RoutedEventArgs e) => Navigate(CreateEntry(NavigationRoute.Dashboard));
     private void ShowPlanningCalendar_Click(object sender, RoutedEventArgs e) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.PlanningCalendar)); }
+    private void ShowDayPlanning_Click(object sender, RoutedEventArgs e) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.DayPlanning, date: DateTime.Today)); }
+    private void ShowWeekPlanning_Click(object sender, RoutedEventArgs e) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.WeekPlanning)); }
     private void ShowOnCallCalendar_Click(object sender, RoutedEventArgs e) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.OnCallCalendar)); }
     private void ShowWhatIfPlanning_Click(object sender, RoutedEventArgs e) => OpenWhatIfPlanning();
     private void ShowWorkTimeCalendar_Click(object sender, RoutedEventArgs e) => OpenWorkTimeCalendar();
@@ -353,7 +369,8 @@ public partial class MainWindow : Window
     private void ShowUserAdmin_Click(object sender, RoutedEventArgs e) { if (SessionService.IsAdministrator) Navigate(CreateEntry(NavigationRoute.UserAdmin)); }
     private void ShowSettings_Click(object sender, RoutedEventArgs e) { if (SessionService.IsAdministrator) Navigate(CreateEntry(NavigationRoute.Settings)); }
 
-    public void OpenDayPlanning(DateTime date) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.PlanningCalendar, date: date.Date)); }
+    public void OpenDayPlanning(DateTime date) { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.DayPlanning, date: date.Date)); }
+    public void OpenWeekPlanning() { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.WeekPlanning)); }
     public void OpenPlanningCalendar() { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.PlanningCalendar)); }
     public void OpenWhatIfPlanning() { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.WhatIfPlanning)); }
     public void OpenProductionOrders() { if (SessionService.IsPlannerOrAdmin) Navigate(CreateEntry(NavigationRoute.ProductionOrders)); }
@@ -411,7 +428,15 @@ public partial class MainWindow : Window
         NavigationRoute.Dashboard => new(route, "Dashboard", nameof(DashboardButton), () => new DashboardView()),
         NavigationRoute.PlanningCalendar => new(route, "Planung", nameof(PlanningCalendarButton),
             () => new PlanningCalendarView(date?.Date, date.HasValue ? (int?)0 : null), Date: date?.Date),
+        NavigationRoute.DayPlanning => new(route, NavigationStructure.DayPlanningLabel(IndustryProfiles.Current.Id), nameof(DayPlanningButton),
+            () => new DayPlanningView(date?.Date ?? DateTime.Today), Date: date?.Date),
+        NavigationRoute.WeekPlanning => new(route, NavigationStructure.WeekPlanningLabel(IndustryProfiles.Current.Id), nameof(WeekPlanningButton), () => new WeekPlanningView()),
         NavigationRoute.OnCallCalendar => new(route, "Pikett-Kalender", nameof(OnCallCalendarButton), () => new OnCallCalendarView()),
+        NavigationRoute.Batch => new(route, "Chargendetails", nameof(BatchesButton),
+            () => new BatchDetailsView(productionOrderId ?? 0), ProductionOrderId: productionOrderId),
+        NavigationRoute.Articles => new(route, "Artikel & Chargenhistorie", nameof(ArticlesButton), () => new ArticlesView()),
+        NavigationRoute.BatchArchive => new(route, "Abgeschlossene Chargen", nameof(BatchesButton),
+            () => new BatchBrowserView("Abgeschlossen", archive: true)),
         NavigationRoute.WhatIfPlanning => new(route, "What-if-Simulation", nameof(WhatIfPlanningButton), () => new WhatIfPlanningView()),
         NavigationRoute.WorkTimeCalendar => new(route, "Arbeitszeit / Betrieb", nameof(WorkTimeCalendarButton), () => new WorkTimeCalendarView()),
         NavigationRoute.ProductionOrders when productionOrderId.HasValue => new(route, "Produktionsaufträge", nameof(ProductionOrdersButton), () => new ProductionOrdersView(productionOrderId.Value), ProductionOrderId: productionOrderId),
@@ -429,12 +454,46 @@ public partial class MainWindow : Window
         _ => throw new ArgumentOutOfRangeException(nameof(route))
     };
 
-    public void ReloadFirebaseViews() { CloudEditBaseline.Clear(); if (currentNavigation is not null) ShowEntry(CreateEntry(currentNavigation.Route)); }
+    /// <summary>
+    /// Ansicht nach Cloud-Aktualisierung neu laden – Route UND Parameter
+    /// (Datum, Mitarbeitende, Auftrag, Übergabe, Charge) bleiben erhalten,
+    /// auch auf Chargen-/Artikel-Routen (V16, früher Absturz).
+    /// </summary>
+    public void ReloadFirebaseViews()
+    {
+        CloudEditBaseline.Clear();
+        if (currentNavigation is null)
+            return;
+        try
+        {
+            ShowEntry(CreateEntry(
+                currentNavigation.Route,
+                currentNavigation.Date,
+                currentNavigation.EmployeeId,
+                currentNavigation.ProductionOrderId,
+                currentNavigation.ShiftHandoverId));
+        }
+        catch (Exception ex)
+        {
+            FriendlyError.Log("Ansicht nach Cloud-Aktualisierung neu laden", ex);
+            ShowEntry(CreateEntry(NavigationRoute.Dashboard));
+        }
+    }
 
     private void CloudSync_Click(object sender, RoutedEventArgs e) => new CloudSyncWindow { Owner = this }.ShowDialog();
 
     private void Navigate(NavigationEntry entry, bool addToHistory = true)
     {
+        // Zentraler Branchen-Guard (V16): Produktionsmodule nur Produktion,
+        // Pikett nur Spital – egal über welchen Weg die Route kommt.
+        if (!IndustryScope.IsRouteAllowed(entry.Route.ToString()))
+        {
+            MessageBox.Show(this,
+                $"„{entry.Title}“ ist im Branchenprofil „{IndustryProfiles.Current.DisplayName}“ nicht verfügbar. " +
+                "Zum Testen bitte das Branchenprofil wechseln.",
+                "Branchenprofil", MessageBoxButton.OK, MessageBoxImage.Information);
+            entry = CreateEntry(NavigationRoute.Dashboard);
+        }
         if (!CanLeaveCurrentContent())
             return;
 
@@ -459,7 +518,10 @@ public partial class MainWindow : Window
     private void Back_Click(object sender, RoutedEventArgs e)
     {
         if (navigationHistory.Count == 0 || !CanLeaveCurrentContent()) return;
-        ShowEntry(navigationHistory.Pop());
+        var entry = navigationHistory.Pop();
+        ShowEntry(IndustryScope.IsRouteAllowed(entry.Route.ToString())
+            ? entry
+            : CreateEntry(NavigationRoute.Dashboard));
     }
 
     private bool CanLeaveCurrentContent()
@@ -671,6 +733,11 @@ public partial class MainWindow : Window
         WorkstationsButton.ToolTip = $"{profile.WorkplacesLabel} & Schichten";
         if (!sidebarCollapsed)
             WorkstationsButton.Content = $"{profile.WorkplacesLabel} / Schichten";
+        DayPlanningButton.Content = NavigationStructure.DayPlanningLabel(profile.Id);
+        DayPlanningButton.ToolTip = NavigationStructure.DayPlanningLabel(profile.Id);
+        WeekPlanningButton.Content = NavigationStructure.WeekPlanningLabel(profile.Id);
+        WeekPlanningButton.ToolTip = NavigationStructure.WeekPlanningLabel(profile.Id);
+        Title = BaseWindowTitle;
         ApplyGroupVisibility();
     }
 
@@ -685,8 +752,10 @@ public partial class MainWindow : Window
         {
             IndustryProfileService.SwitchProfile(profile);
             ApplyIndustryProfile();
-            if (currentNavigation is not null)
-                ShowEntry(CreateEntry(currentNavigation.Route));
+            // V16: Nach Profilwechsel aufs Dashboard – keine Ansicht der
+            // alten Branche (z. B. Pikett/Aufträge) bleibt offen.
+            navigationHistory.Clear();
+            ShowEntry(CreateEntry(NavigationRoute.Dashboard));
             RefreshNotifications();
             if (MessageBox.Show(this,
                     $"Branchenprofil „{profile.DisplayName}“ ist jetzt aktiv.\n\n" +
@@ -696,8 +765,7 @@ public partial class MainWindow : Window
                     MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             {
                 var result = IndustryProfileService.ApplyTemplates(profile);
-                if (currentNavigation is not null)
-                    ShowEntry(CreateEntry(currentNavigation.Route));
+                ShowEntry(CreateEntry(NavigationRoute.Dashboard));
                 MessageBox.Show(this, result.Summary, "Branchen-Vorlagen",
                     MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -721,8 +789,8 @@ public partial class MainWindow : Window
         if (window.ShowDialog() == true)
         {
             ApplyIndustryProfile();
-            if (currentNavigation is not null)
-                ShowEntry(CreateEntry(currentNavigation.Route));
+            navigationHistory.Clear();
+            ShowEntry(CreateEntry(NavigationRoute.Dashboard));
             RefreshNotifications();
         }
     }
@@ -739,9 +807,10 @@ public partial class MainWindow : Window
         ApplyGroup(OverviewGroupHeader, "ÜBERSICHT", overviewGroupCollapsed,
             DashboardButton, AnalyticsButton);
         ApplyGroup(PlanningGroupHeader, "PLANUNG", planningGroupCollapsed,
-            PlanningCalendarButton, OnCallCalendarButton, ShiftHandoverButton,
+            PlanningCalendarButton, DayPlanningButton, WeekPlanningButton,
+            OnCallCalendarButton, ShiftHandoverButton,
             WhatIfPlanningButton, WorkTimeCalendarButton);
-        // Pikett-Kalender (V9): Spital-Profil oder Admin zum Testen.
+        // Pikett-Kalender: nur Spital-Profil (V16, auch für Admins).
         if (!NavigationStructure.IsButtonVisible(
                 nameof(OnCallCalendarButton), profile, SessionService.IsAdministrator))
             OnCallCalendarButton.Visibility = Visibility.Collapsed;
@@ -997,7 +1066,7 @@ public partial class MainWindow : Window
 
     private enum NavigationRoute
     {
-        Batch, Articles, BatchArchive, Dashboard, PlanningCalendar, OnCallCalendar, WhatIfPlanning, WorkTimeCalendar, ProductionOrders, ManufacturingControl,
+        Batch, Articles, BatchArchive, Dashboard, PlanningCalendar, DayPlanning, WeekPlanning, OnCallCalendar, WhatIfPlanning, WorkTimeCalendar, ProductionOrders, ManufacturingControl,
         ProductionActual, ShiftHandover, Analytics, Employees, Workstations, Absences, UserAdmin, Settings
     }
 

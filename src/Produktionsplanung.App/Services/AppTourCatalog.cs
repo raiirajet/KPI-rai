@@ -28,7 +28,7 @@ public static class AppTourCatalog
             "Dieser Rundgang zeigt dir einmal die wichtigsten Bereiche und erklärt, wofür du sie verwendest.",
             new[]
             {
-                "Links wechselst du zwischen Planung, Produktion, Stammdaten und Verwaltung.",
+                "Links wechselst du zwischen Planung, Stammdaten und Verwaltung.",
                 "Oben findest du Zurück, Systemhinweise, persönliche Nachrichten und die Hilfe.",
                 "Deine persönliche Ansicht wird pro Benutzer gespeichert."
             }),
@@ -43,7 +43,7 @@ public static class AppTourCatalog
             }),
         new AppTourStep(
             "dashboard", "🏠", "Dashboard",
-            "Deine Startseite für den schnellen Überblick über Produktion, Planung und offene Themen.",
+            "Deine Startseite für den schnellen Überblick über Planung und offene Themen.",
             new[]
             {
                 "Hier erkennst du wichtige Kennzahlen und Warnungen.",
@@ -53,14 +53,43 @@ public static class AppTourCatalog
             AreaKey: "dashboard", NavigationButtonName: "DashboardButton"),
         new AppTourStep(
             "planning", "📅", "Planung",
-            "Hier planst du Mitarbeitende und Produktion in Tages-, Wochen- und Monatsansichten.",
+            "Hier planst du Mitarbeitende in Tages-, Wochen- und Monatsansichten.",
             new[]
             {
                 "Mitarbeitende lassen sich in den Planungsansichten per Drag & Drop zuweisen.",
-                "Filter helfen dir, nur relevante Mitarbeitende, Aufträge oder Abwesenheiten zu sehen.",
+                "Filter helfen dir, nur relevante Mitarbeitende oder Abwesenheiten zu sehen.",
                 "Der Wochenplan kann als PDF exportiert und für den Online-Wochenplan vorbereitet werden."
             },
             AreaKey: "planning", NavigationButtonName: "PlanningCalendarButton", Audience: TourAudience.PlannerOrAdmin),
+        new AppTourStep(
+            "dayplanning", "🗓️", "Tagesplanung / Dienstplan Tag",
+            "Einsätze eines Tages per Drag & Drop oder Auto-Besetzen verteilen – in jeder Branche, ohne Produktionsauftrag.",
+            new[]
+            {
+                "Mitarbeitende auf Stationen, Linien oder Teams ziehen.",
+                "Auto-Besetzen schlägt passende Personen vor und erklärt Konflikte.",
+                "Qualifikationen und Abwesenheiten werden berücksichtigt."
+            },
+            AreaKey: "dayplanning", NavigationButtonName: "DayPlanningButton", Audience: TourAudience.PlannerOrAdmin),
+        new AppTourStep(
+            "weekplanning", "🗓️", "Wochenplanung / Dienstplan Woche",
+            "Die ganze Woche als Matrix: Einsätze verschieben, kopieren und löschen.",
+            new[]
+            {
+                "Zellen per Drag & Drop verschieben, mit Ctrl kopieren.",
+                "Konflikte werden markiert, Rückgängig ist möglich.",
+                "Der Wochenplan kann als PDF exportiert werden."
+            },
+            AreaKey: "weekplanning", NavigationButtonName: "WeekPlanningButton", Audience: TourAudience.PlannerOrAdmin),
+        new AppTourStep(
+            "oncall", "📟", "Pikett-Kalender",
+            "Pikett- und Bereitschaftsdienste des Spitals im Überblick.",
+            new[]
+            {
+                "Nur im Spital-Profil sichtbar.",
+                "Fehlendes Pikett wird als Hinweis gemeldet."
+            },
+            AreaKey: "oncall", NavigationButtonName: "OnCallCalendarButton", Audience: TourAudience.PlannerOrAdmin),
         new AppTourStep(
             "whatif", "🧪", "What-if-Simulation",
             "Hier prüfst du Personalengpässe und passende Alternativen, ohne die Planung während der Simulation zu verändern.",
@@ -126,14 +155,14 @@ public static class AppTourCatalog
             "Hier dokumentierst du offene Punkte zwischen Schichten und verfolgst sie bis zum Abschluss.",
             new[]
             {
-                "Priorität, Arbeitsplatz und Produktionsauftrag ordnen die Übergabe ein.",
+                "Priorität und Arbeitsplatz ordnen die Übergabe ein (Produktionsauftrag nur in der Produktion).",
                 "Die übernehmende Schicht bestätigt zuerst den Eingang.",
                 "Eine Übergabe wird erst mit einer Abschlussnotiz erledigt."
             },
             AreaKey: "handover", NavigationButtonName: "ShiftHandoverButton", Audience: TourAudience.PlannerOrAdmin),
         new AppTourStep(
             "analytics", "📊", "Auswertungen / KPIs",
-            "Dieser Bereich verdichtet Produktions- und Planungsdaten zu Kennzahlen.",
+            "Dieser Bereich verdichtet Planungsdaten zu Kennzahlen.",
             new[]
             {
                 "Zeitraum wechseln, um Entwicklungen zu vergleichen.",
@@ -163,12 +192,12 @@ public static class AppTourCatalog
             AreaKey: "employees", NavigationButtonName: "EmployeesButton", Audience: TourAudience.PlannerOrAdmin),
         new AppTourStep(
             "workstations", "⚙️", "Arbeitsplätze & Schichten",
-            "Arbeitsplätze, Besetzung und Schichtmodelle definieren die Produktionskapazität.",
+            "Arbeitsplätze, Besetzung und Schichtmodelle definieren die Kapazität.",
             new[]
             {
                 "Minimum, Optimal und Maximum der Besetzung plausibel halten.",
                 "Pflichtqualifikationen können pro Arbeitsplatz hinterlegt werden.",
-                "Arbeitsplatz-Schicht-Freigaben steuern, wann Produktion terminierbar ist."
+                "Arbeitsplatz-Schicht-Freigaben steuern, wann Einsätze terminierbar sind."
             },
             AreaKey: "workstations", NavigationButtonName: "WorkstationsButton", Audience: TourAudience.PlannerOrAdmin),
         new AppTourStep(
@@ -237,12 +266,18 @@ public static class AppTourCatalog
 
     public static string GetContextHint(string? navigationButtonName)
     {
+        var fallback = IndustryProfiles.Current.Id switch
+        {
+            IndustryProfiles.HospitalId => "SolutionCompakt · Spitalplanung",
+            IndustryProfiles.OfficeId => "SolutionCompakt · Büroplanung",
+            _ => "SolutionCompakt · Produktionsplanung"
+        };
         if (string.IsNullOrWhiteSpace(navigationButtonName))
-            return "SolutionCompakt · Produktionsplanung";
+            return fallback;
 
-        return Steps.FirstOrDefault(x =>
+        return GetAvailableSteps().FirstOrDefault(x =>
                    string.Equals(x.NavigationButtonName, navigationButtonName, StringComparison.Ordinal))?.Summary
-               ?? "SolutionCompakt · Produktionsplanung";
+               ?? fallback;
     }
 
     public static int FindStepIndex(string? navigationButtonName)
@@ -256,10 +291,20 @@ public static class AppTourCatalog
         return index >= 0 ? index : 0;
     }
 
-    private static bool IsAvailable(AppTourStep step) => step.Audience switch
+    private static bool IsAvailable(AppTourStep step)
     {
-        TourAudience.Administrator => SessionService.IsAdministrator,
-        TourAudience.PlannerOrAdmin => SessionService.IsPlannerOrAdmin,
-        _ => true
-    };
+        // V16: Tour folgt der Branche.
+        if (step.Key is "orders" or "archive" or "cockpit" or "actual" or "articles"
+            && !IndustryProfiles.Current.ShowProductionModules)
+            return false;
+        if (step.Key == "oncall"
+            && IndustryProfiles.Current.Id != IndustryProfiles.HospitalId)
+            return false;
+        return step.Audience switch
+        {
+            TourAudience.Administrator => SessionService.IsAdministrator,
+            TourAudience.PlannerOrAdmin => SessionService.IsPlannerOrAdmin,
+            _ => true
+        };
+    }
 }
