@@ -31,6 +31,11 @@ Die vollständige Einrichtung und Testmatrix stehen in [`docs/CENTRAL-SERVER.md`
 
 ## Funktionsumfang
 
+### Anpassungen (V13)
+- Design: Firmenfarbe, eigenes Logo, Dunkelmodus (hell/dunkel/System), Schriftgrösse, Ansichtsdichte
+- Regeln: Feiertage nach Kanton/Region (CH/DE/AT) plus eigene, Zuschläge Nacht/Wochenende/Feiertag, Arbeitsgrenzen, faire Pikett-Rotation
+- Planung: Auto-Besetzen für die ganze Woche mit Vorschau, Schichtfarben/Kurzzeichen, Soll/Ist pro Person
+
 ### Dashboard & Hinweise
 - Dashboard mit live berechneten Produktions- und Personal-KPIs
 - zentrale Hinweise für relevante Planungs- und Betriebsprobleme
