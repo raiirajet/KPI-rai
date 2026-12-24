@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Produktionsplanung.App.Data;
@@ -107,6 +108,70 @@ public static class CompanyIdentityService
             value.CompanyRegisteredAtUtc = DateTime.UtcNow;
         });
         return (true, "Firma wurde lokal registriert.", settings);
+    }
+
+    /// <summary>
+    /// Gleiche Firma trotz abweichender ID? Das kommt vor, wenn eine alte
+    /// Installation ihre Firmen-ID lokal erzeugt hat (LegacyMigration),
+    /// die Cloud-Firma aber dieselbe Firma mit eigenem Datensatz ist.
+    /// Erkennbar an gleichem Firmen-Code und gleichem Namen.
+    /// </summary>
+    public static bool IsSameCompany(AppSettings settings, string? companyCode, string? companyName) =>
+        string.Equals(NormalizeCode(settings.CompanyCode), NormalizeCode(companyCode), StringComparison.Ordinal) &&
+        string.Equals(NormalizeNameForComparison(settings.CompanyName),
+            NormalizeNameForComparison(companyName ?? string.Empty), StringComparison.Ordinal);
+
+    /// <summary>
+    /// Verbindet diese Installation mit einer anderen (Cloud-)Firma, ohne
+    /// Daten zu vermischen: Zuerst Backup + Archiv der lokalen Installation,
+    /// dann Firmen-Identität umstellen. Die lokale Datenbank bleibt als
+    /// Archiv erhalten und wird nicht in die neue Firma importiert
+    /// (Import nur nach ausdrücklicher Bestätigung im Login-Ablauf und nur
+    /// bei gleicher Firma). Gibt den Backup-Pfad zurück.
+    /// </summary>
+    public static string ArchiveLocalInstallationAndRebind(
+        string newCompanyId, string newCompanyCode, string newCompanyName)
+    {
+        var current = AppSettingsService.Load();
+        var previousOverride = AppPaths.CloudDatabaseOverride;
+        string backupPath;
+        try
+        {
+            // Backup muss die lokale Datenbank sichern, nicht einen
+            // allfälligen Cloud-Cache einer früheren Firma.
+            AppPaths.CloudDatabaseOverride = null;
+            backupPath = BackupService.CreateAutomaticBackup(current);
+        }
+        finally
+        {
+            AppPaths.CloudDatabaseOverride = previousOverride;
+        }
+
+        var archiveDirectory = Path.Combine(AppPaths.BackupsDirectory,
+            $"Archiv-{NormalizeCode(current.CompanyCode)}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        Directory.CreateDirectory(archiveDirectory);
+        if (File.Exists(AppPaths.SettingsPath))
+            File.Copy(AppPaths.SettingsPath, Path.Combine(archiveDirectory, "settings.json"), overwrite: true);
+        File.WriteAllText(Path.Combine(archiveDirectory, "README.txt"),
+            $"Archiv der lokalen Installation vor dem Verbinden mit einer anderen Firma.\n" +
+            $"Vorher: {current.CompanyName} ({current.CompanyCode}), ID {current.CompanyId}\n" +
+            $"Nachher: {newCompanyName} ({NormalizeCode(newCompanyCode)}), ID {newCompanyId}\n" +
+            $"Backup: {backupPath}\n" +
+            "Die lokalen Daten wurden nicht in die neue Firma übernommen.\n");
+
+        QuickAccessService.Clear();
+        AppSettingsService.Update(value =>
+        {
+            value.CompanyId = newCompanyId;
+            value.CompanyCode = NormalizeCode(newCompanyCode);
+            value.CompanyName = NormalizeDisplayName(newCompanyName);
+            value.CompanyRegistrationMode = "firebase";
+            value.CompanyRegisteredAtUtc = DateTime.UtcNow;
+            value.FirebaseCompanyEnabled = false;
+        });
+        AuditService.Log("Firma verbunden", "Company", newCompanyId,
+            $"Installation von {current.CompanyName} ({current.CompanyCode}) mit {newCompanyName} ({NormalizeCode(newCompanyCode)}) verbunden; lokales Backup: {backupPath}");
+        return backupPath;
     }
 
     public static bool IsRegistered()

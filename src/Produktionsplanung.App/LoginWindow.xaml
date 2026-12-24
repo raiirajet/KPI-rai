@@ -49,7 +49,24 @@
                     <TextBlock x:Name="ModeDescription"
                                Text="Mit deinem lokalen Benutzerkonto anmelden."
                                Style="{StaticResource PageSubtitleTextStyle}"
-                               Margin="0,0,0,20" />
+                               Margin="0,0,0,8" />
+                    <StackPanel x:Name="CompanyCodePanel" Orientation="Horizontal" Margin="0,0,0,20">
+                        <TextBlock x:Name="CompanyCodeBlock"
+                                   Style="{StaticResource SecondaryTextStyle}"
+                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap" />
+                        <Button Content="Kopieren"
+                                Click="CopyCompanyCode_Click"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Foreground="{StaticResource PrimaryDarkBrush}"
+                                Padding="6,3"
+                                Margin="6,0,0,0" />
+                        <Button Content="Ändern"
+                                Click="ChangeCompanyCode_Click"
+                                Style="{StaticResource GhostButtonStyle}"
+                                Foreground="{StaticResource PrimaryDarkBrush}"
+                                Padding="6,3" />
+                    </StackPanel>
 
                     <StackPanel x:Name="QuickAccessPanel" Visibility="Collapsed">
                         <Border Background="{StaticResource PrimarySoftBrush}"

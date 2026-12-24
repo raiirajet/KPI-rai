@@ -1944,6 +1944,15 @@ internal static partial class Program
               !PasswordService.IsTemporaryPasswordFormat(null),
             "Temporary password format check accepts non-temporary passwords");
 
+        // Firmen-Bindung: gleicher Name + Code = dieselbe Firma trotz
+        // abweichender interner ID (Legacy-Installation), sonst andere Firma.
+        var localSettings = new AppSettings { CompanyName = "Irajet", CompanyCode = "SC-ABC123" };
+        Check(CompanyIdentityService.IsSameCompany(localSettings, "sc-abc123", "irajet"),
+            "Same company (name+code) is not recognized across ID divergence");
+        Check(!CompanyIdentityService.IsSameCompany(localSettings, "SC-XYZ999", "Irajet") &&
+              !CompanyIdentityService.IsSameCompany(localSettings, "SC-ABC123", "Andere AG"),
+            "Different company is wrongly recognized as same company");
+
         UserAccount administrator;
         UserAccount target;
         using (var db = new AppDbContext())

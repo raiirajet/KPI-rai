@@ -142,7 +142,9 @@
                                              AutomationProperties.Name="Firmenname" Margin="0,0,0,12" />
                                     <TextBlock Text="Firmen-Code" Style="{StaticResource FieldLabelTextStyle}" />
                                     <TextBox Text="{Binding CompanyCode}" IsReadOnly="True"
-                                             AutomationProperties.Name="Firmen-Code" Margin="0,0,0,8" />
+                                             AutomationProperties.Name="Firmen-Code" Margin="0,0,0,4" />
+                                    <TextBlock Text="Fixer Code der verbundenen Firma. Ändern geht nur über «Ändern» im Anmeldefenster (andere Firma verbinden, mit Backup/Archiv und Anmeldung an der neuen Firma) – so werden Daten nie vermischt."
+                                               Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" Margin="0,0,0,8" />
                                     <TextBlock Text="Stabile Firmen-ID" Style="{StaticResource FieldLabelTextStyle}" />
                                     <TextBox Text="{Binding CompanyId}" IsReadOnly="True"
                                              AutomationProperties.Name="Stabile Firmen-ID" Margin="0,0,0,8" />

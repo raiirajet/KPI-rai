@@ -21,6 +21,7 @@ public partial class LoginWindow : Window
 
         ApplyLoginMode(preferQuickAccess: _hasUsers);
         CloudCompanyCodeBox.Text = AppSettingsService.Load().CompanyCode;
+        RefreshCompanyCodeDisplay();
         CloudLoginCheckBox.IsChecked = FirebaseCompanyClient.Enabled || !_hasUsers;
 
         Loaded += (_, _) =>
@@ -158,6 +159,44 @@ public partial class LoginWindow : Window
         {
             ModeDescription.Text = "Mit deinem lokalen Benutzerkonto anmelden.";
         }
+    }
+
+    /// <summary>Firmen-Code der aktuell verbundenen Firma fix anzeigen.</summary>
+    private void RefreshCompanyCodeDisplay()
+    {
+        var settings = AppSettingsService.Load();
+        if (string.IsNullOrWhiteSpace(settings.CompanyCode))
+        {
+            CompanyCodePanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        CompanyCodePanel.Visibility = Visibility.Visible;
+        CompanyCodeBlock.Text = string.IsNullOrWhiteSpace(settings.CompanyName) ||
+                                string.Equals(settings.CompanyName, "SolutionCompakt", StringComparison.OrdinalIgnoreCase)
+            ? $"Firmen-Code: {settings.CompanyCode}"
+            : $"Verbunden mit {settings.CompanyName} · Firmen-Code: {settings.CompanyCode}";
+    }
+
+    private void CopyCompanyCode_Click(object sender, RoutedEventArgs e)
+    {
+        var code = AppSettingsService.Load().CompanyCode;
+        if (string.IsNullOrWhiteSpace(code))
+            return;
+        Clipboard.SetText(code);
+        SetStatus($"Firmen-Code {code} wurde kopiert.", success: true);
+    }
+
+    private void ChangeCompanyCode_Click(object sender, RoutedEventArgs e)
+    {
+        // Ändern heisst: andere Firma verbinden. Die eigentliche Umstellung
+        // passiert erst nach erfolgreicher Anmeldung an der neuen Firma,
+        // mit Backup/Archiv und ausdrücklicher Bestätigung (LoginCompanyAsync).
+        ApplyLoginMode(preferQuickAccess: false);
+        CloudLoginCheckBox.IsChecked = true;
+        SetStatus("Anderen Firmen-Code eingeben und mit Benutzername/Passwort (oder temporärem Passwort) dieser Firma anmelden. " +
+                  "Vor dem Verbinden wird ein Backup der lokalen Daten erstellt; Daten werden nicht vermischt.");
+        CloudCompanyCodeBox.Focus();
+        CloudCompanyCodeBox.SelectAll();
     }
 
     private void RememberMe_Changed(object sender, RoutedEventArgs e)
@@ -365,8 +404,40 @@ public partial class LoginWindow : Window
             SetStatus("Firmenkonto wird angemeldet…", true);
             var profile = await FirebaseCompanyClient.AuthenticateAsync(CloudCompanyCodeBox.Text.Trim(), username, password);
             var current = AppSettingsService.Load();
+            var reboundFromDifferentCompany = false;
             if (CompanyIdentityService.IsRegistered() && !string.Equals(current.CompanyId, profile.CompanyId, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Diese Installation gehört bereits zu einer anderen Firma. Ihre Daten werden nicht vermischt.");
+            {
+                // Schutzmechanismus mit Ausweg: Die lokale Installation hat
+                // eine eigene Firmen-ID (z. B. LegacyMigration), das Cloud-
+                // Konto eine andere. Verbinden ist möglich, aber nur mit
+                // Backup/Archiv und ausdrücklicher Bestätigung.
+                var sameCompany = CompanyIdentityService.IsSameCompany(current, profile.CompanyCode, profile.CompanyName);
+                var answer = MessageBox.Show(
+                    $"Diese Installation ist lokal mit „{current.CompanyName}“ ({current.CompanyCode}) verbunden, " +
+                    $"das Firmenkonto gehört zu „{profile.CompanyName}“ ({profile.CompanyCode}).\n\n" +
+                    (sameCompany
+                        ? "Name und Firmen-Code sind gleich – das ist dieselbe Firma, nur mit abweichender interner ID " +
+                          "(z. B. aus einer alten Installation). Die Installation kann sicher mit dem Firmenkonto verbunden werden.\n\n"
+                        : "Das ist eine andere Firma. Die lokalen Daten werden NICHT in diese Firma übernommen.\n\n") +
+                    "Vor dem Verbinden wird ein Backup erstellt und die lokale Installation archiviert. " +
+                    "Es geht nichts verloren und es wird nichts vermischt.\n\n" +
+                    "Installation jetzt mit dieser Firma verbinden?",
+                    "Firma verbinden",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    FirebaseCompanyClient.Profile = previousProfile;
+                    SetStatus("Anmeldung abgebrochen. Diese Installation bleibt mit der bisherigen Firma verbunden.");
+                    return;
+                }
+                SetStatus("Backup wird erstellt und Installation verbunden…", success: true);
+                var backupPath = CompanyIdentityService.ArchiveLocalInstallationAndRebind(
+                    profile.CompanyId, profile.CompanyCode, profile.CompanyName);
+                reboundFromDifferentCompany = !sameCompany;
+                RefreshCompanyCodeDisplay();
+                SetStatus($"Verbunden. Lokales Backup: {backupPath}", success: true);
+            }
             if (profile.MustChangePassword)
             {
                 if (profile.TemporaryPasswordExpiresAtUtc is { } temporaryExpiry && temporaryExpiry <= DateTime.UtcNow)
@@ -395,6 +466,11 @@ public partial class LoginWindow : Window
             }
             if (profile.DataSetId is null)
             {
+                if (reboundFromDifferentCompany)
+                    throw new InvalidOperationException(
+                        "Die neue Firma hat noch keine Cloud-Daten freigegeben. Die archivierten lokalen Daten der bisherigen Firma " +
+                        "werden nicht automatisch importiert. Bitte den Firmenadministrator um die erste Cloud-Übernahme von einem " +
+                        "PC dieser Firma bitten.");
                 if (!_hasUsers || profile.Role != UserRoles.Administrator)
                     throw new InvalidOperationException("Die Firma hat ihre Daten noch nicht freigegeben. Bitte den Firmenadministrator um die erste Cloud-Übernahme bitten.");
                 using (var preview = new AppDbContext(AppPaths.LocalDatabasePath))
